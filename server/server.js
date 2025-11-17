@@ -14,14 +14,13 @@ app.use(express.urlencoded({ extended: true }));
 const connectDB = async () => {
   try {
     const mongoURI = process.env.MONGO_URI || "mongodb://localhost:27017/smart-splitter";
-    await mongoose.connect(mongoURI, {
-      useNewUrlParser: true,
-      useUnifiedTopology: true,
-    });
+    await mongoose.connect(mongoURI);
     console.log("MongoDB connected successfully");
   } catch (error) {
     console.error("MongoDB connection error:", error.message);
-    process.exit(1);
+    console.error("⚠️  Please make sure MongoDB is running!");
+    console.error("   Start MongoDB service or run: mongod");
+    // Don't exit - allow server to start but API calls will fail
   }
 };
 

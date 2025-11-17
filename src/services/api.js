@@ -8,6 +8,12 @@ class APIService {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, email, password, phone }),
     });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Registration failed: ${response.status}`);
+    }
+    
     return response.json();
   }
 
@@ -17,6 +23,12 @@ class APIService {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),
     });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Login failed: ${response.status}`);
+    }
+    
     return response.json();
   }
 
@@ -52,6 +64,12 @@ class APIService {
       },
       body: JSON.stringify({ name, description, members, currency }),
     });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Failed to create group: ${response.status}`);
+    }
+    
     return response.json();
   }
 
@@ -108,6 +126,12 @@ class APIService {
       },
       body: JSON.stringify({ groupId, description, amount, category, splits }),
     });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Failed to add expense: ${response.status}`);
+    }
+    
     return response.json();
   }
 

@@ -1,0 +1,14 @@
+[
+  {
+    "name": "Alice",
+    "email": "alice@example.com",
+    "passwordHash": "$2a$10$examplehashalice",
+    "createdAt": { "$date": "2025-11-17T00:00:00.000Z" }
+  },
+  {
+    "name": "Bob",
+    "email": "bob@example.com",
+    "passwordHash": "$2a$10$examplehashbob",
+    "createdAt": { "$date": "2025-11-17T00:00:00.000Z" }
+  }
+]

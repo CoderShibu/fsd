@@ -1,0 +1,10 @@
+[
+  {
+    "groupName": "Weekend Trip",
+    "description": "Dinner",
+    "amount": 1200,
+    "paidBy": "alice@example.com",
+    "splitBetween": ["alice@example.com", "bob@example.com"],
+    "createdAt": { "$date": "2025-11-17T00:00:00.000Z" }
+  }
+]

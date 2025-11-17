@@ -1,0 +1,9 @@
+[
+  {
+    "groupName": "Weekend Trip",
+    "from": "bob@example.com",
+    "to": "alice@example.com",
+    "amount": 600,
+    "createdAt": { "$date": "2025-11-17T00:00:00.000Z" }
+  }
+]
