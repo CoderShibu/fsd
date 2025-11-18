@@ -475,6 +475,20 @@ const Index = () => {
     }
   };
 
+  const handleLogout = () => {
+    localStorage.removeItem("token");
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setGroups([]);
+    setExpenses([]);
+    setSettlements([]);
+    setSelectedGroupId(null);
+    setShowProfileModal(false);
+    setShowAuthModal(true);
+    setActiveTab("groups");
+    toast.success("Logged out", { description: "See you soon!" });
+  };
+
   const handleSettleUp = (from: string, to: string, amount: number, groupId: number) => {
     const settlement: Settlement = {
       id: Math.max(0, ...settlements.map(s => s.id)) + 1,
@@ -1038,6 +1052,9 @@ const Index = () => {
               <div className="flex gap-3 pt-4">
                 <Button variant="outline" className="flex-1" onClick={() => setShowProfileModal(false)}>
                   Cancel
+                </Button>
+                <Button variant="ghost" className="flex-1 text-destructive" onClick={handleLogout}>
+                  Logout
                 </Button>
                 <Button className="flex-1" onClick={handleSaveProfile}>
                   Save
