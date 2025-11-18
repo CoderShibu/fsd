@@ -116,7 +116,7 @@ class APIService {
   }
 
   // Expense endpoints
-  async addExpense(groupId, description, amount, category, splits) {
+  async addExpense(groupId, description, amount, category, splits, paidBy) {
     const token = localStorage.getItem("token");
     const response = await fetch(`${API_BASE_URL}/expenses`, {
       method: "POST",
@@ -124,7 +124,7 @@ class APIService {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ groupId, description, amount, category, splits }),
+      body: JSON.stringify({ groupId, description, amount, category, splits, paidBy }),
     });
     
     if (!response.ok) {

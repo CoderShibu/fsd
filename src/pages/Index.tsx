@@ -20,7 +20,7 @@ interface Expense {
   groupId: number;
   description: string;
   amount: number;
-  paidBy: string;
+  paidBy: string | { _id?: string; name?: string; email?: string };
   splits: Record<string, number>;
   date: string;
   category: string;
@@ -124,6 +124,7 @@ const Index = () => {
   // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUserId = currentUser?._id || currentUser?.id || "";
   const [authForm, setAuthForm] = useState({ name: "", email: "", password: "", phone: "" });
   const [profileForm, setProfileForm] = useState({ name: "", email: "", phone: "", currency: "INR" });
   
@@ -133,7 +134,7 @@ const Index = () => {
     description: "", 
     amount: "", 
     category: "Food",
-    paidBy: currentUser,
+    paidBy: "",
     splitMembers: ""
   });
 
@@ -280,6 +281,60 @@ const Index = () => {
     return groups.find(g => g._id === groupId || g.id === groupId);
   };
 
+  const extractMemberUser = (member: any) => {
+    if (!member) return null;
+    if (typeof member === "object") {
+      if ("user" in member && member.user !== undefined) {
+        return member.user;
+      }
+      return member;
+    }
+    return member;
+  };
+
+  const getMemberId = (member: any) => {
+    const value = extractMemberUser(member);
+    if (!value) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+      return value._id || value.id || (typeof value.toString === "function" ? value.toString() : "");
+    }
+    return "";
+  };
+
+  const getMemberName = (member: any) => {
+    const value = extractMemberUser(member);
+    if (!value) return "Unknown member";
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+      return value.name || value.email || (typeof value.toString === "function" ? value.toString() : "Unknown member");
+    }
+    return "Unknown member";
+  };
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    setExpenseForm((prev) => {
+      if (prev.paidBy) {
+        return prev;
+      }
+      return { ...prev, paidBy: currentUserId };
+    });
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    const group = getGroupDetails(selectedGroupId);
+    const memberIds = group?.members?.map(getMemberId).filter(Boolean);
+    if (!memberIds || memberIds.length === 0) return;
+    setExpenseForm((prev) => {
+      if (prev.paidBy && memberIds.includes(prev.paidBy)) {
+        return prev;
+      }
+      return { ...prev, paidBy: memberIds[0] };
+    });
+  }, [selectedGroupId, groups]);
+
   // Calculate group totals
   const getGroupTotals = (groupId: string | number) => {
     const groupExpenses = expenses.filter(e => e.groupId === groupId || e.groupId?._id === groupId);
@@ -354,26 +409,28 @@ const Index = () => {
       return;
     }
 
+    const payerId = expenseForm.paidBy || currentUserId;
+    if (!payerId) {
+      toast.error("Error", { description: "Select who paid for this expense" });
+      return;
+    }
+
     const amount = Number(expenseForm.amount);
     if (isNaN(amount) || amount <= 0) {
       toast.error("Error", { description: "Please enter a valid amount" });
       return;
     }
 
-    const splitCount = group.members?.length || 1;
+    const memberIds = group.members?.map(getMemberId).filter(Boolean) || [];
+    const splitMembers = memberIds.length > 0 ? memberIds : [payerId];
+    const splitCount = splitMembers.length;
     const splitAmount = amount / splitCount;
 
     // Create splits array with user IDs from group members
-    const splits = group.members?.map((member: any) => {
-      // Handle populated member structure
-      const userId = typeof member === 'object' 
-        ? (member.user?._id || member.user || member._id || member.id)
-        : member;
-      return {
-        userId: userId,
-        amount: splitAmount,
-      };
-    }) || [{ userId: currentUser?._id || currentUser?.id, amount }];
+    const splits = splitMembers.map((userId: string) => ({
+      userId,
+      amount: splitAmount,
+    }));
 
     try {
       setLoading(true);
@@ -384,7 +441,8 @@ const Index = () => {
         expenseForm.description,
         amount,
         expenseForm.category,
-        splits
+        splits,
+        payerId
       );
 
       console.log("Expense response:", response);
@@ -401,7 +459,7 @@ const Index = () => {
           setGroups(groupsResponse.groups);
         }
         
-        setExpenseForm({ description: "", amount: "", category: "Food", paidBy: currentUser?.name || "You", splitMembers: "" });
+        setExpenseForm({ description: "", amount: "", category: "Food", paidBy: payerId, splitMembers: "" });
         setShowAddExpenseModal(false);
         toast.success("Expense Added!", {
           description: `₹${amount} split equally among ${splitCount} members.`,
@@ -888,16 +946,27 @@ const Index = () => {
               </div>
               <div>
                 <label className="text-sm font-medium mb-2 block">Paid By</label>
-                <select
-                  value={expenseForm.paidBy}
-                  onChange={(e) => setExpenseForm({ ...expenseForm, paidBy: e.target.value })}
-                  className="w-full h-10 px-3 rounded-md border border-input bg-background text-foreground"
-                >
-                  {selectedGroupId && getGroupDetails(selectedGroupId)?.members?.map((member: any) => {
-                    const memberName = typeof member === 'object' ? (member.user?.name || member.name || "Unknown") : member;
-                    return <option key={memberName}>{memberName}</option>;
-                  })}
-                </select>
+                  <select
+                    value={expenseForm.paidBy}
+                    onChange={(e) => setExpenseForm({ ...expenseForm, paidBy: e.target.value })}
+                    className="w-full h-10 px-3 rounded-md border border-input bg-background text-foreground"
+                  >
+                    {(selectedGroupId && getGroupDetails(selectedGroupId)?.members) ? (
+                      getGroupDetails(selectedGroupId)?.members?.map((member: any) => {
+                        const memberId = getMemberId(member);
+                        if (!memberId) return null;
+                        return (
+                          <option key={memberId} value={memberId}>
+                            {getMemberName(member)}
+                          </option>
+                        );
+                      })
+                    ) : (
+                      currentUserId && (
+                        <option value={currentUserId}>{currentUser?.name || "You"}</option>
+                      )
+                    )}
+                  </select>
               </div>
               <div>
                 <label className="text-sm font-medium mb-2 block">Category</label>

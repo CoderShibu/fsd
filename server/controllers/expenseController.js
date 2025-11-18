@@ -4,13 +4,28 @@ const Group = require("../models/Group");
 // Add expense
 exports.addExpense = async (req, res) => {
   try {
-    const { groupId, description, amount, category, splits } = req.body;
+    const { groupId, description, amount, category, splits, paidBy } = req.body;
+
+    const group = await Group.findById(groupId);
+    if (!group) {
+      return res.status(404).json({ message: "Group not found" });
+    }
+
+    const payerId = paidBy || req.userId;
+    const payerInGroup = group.members.some((member) => member.user?.toString() === payerId.toString());
+    if (!payerInGroup) {
+      return res.status(403).json({ message: "Selected payer is not part of this group" });
+    }
+
+    if (!Array.isArray(splits) || splits.length === 0) {
+      return res.status(400).json({ message: "At least one split entry is required" });
+    }
 
     const expense = new Expense({
       groupId,
       description,
       amount,
-      paidBy: req.userId,
+      paidBy: payerId,
       category,
       splits: splits.map((split) => ({
         userId: split.userId,
