@@ -7,19 +7,23 @@ exports.createGroup = async (req, res) => {
   try {
     const { name, description, members, currency } = req.body;
 
+    if (!name) {
+      return res.status(400).json({ message: "Group name is required" });
+    }
+
     const group = new Group({
       name,
-      description,
-      currency,
+      description: description || "",
+      currency: currency || "INR",
       members: [
         {
           user: req.userId,
           role: "admin",
         },
-        ...members.map((memberId) => ({
+        ...(members && Array.isArray(members) ? members.map((memberId) => ({
           user: memberId,
           role: "member",
-        })),
+        })) : []),
       ],
     });
 
@@ -30,10 +34,12 @@ exports.createGroup = async (req, res) => {
       $push: { groups: group._id },
     });
 
-    for (const memberId of members) {
-      await User.findByIdAndUpdate(memberId, {
-        $push: { groups: group._id },
-      });
+    if (members && Array.isArray(members)) {
+      for (const memberId of members) {
+        await User.findByIdAndUpdate(memberId, {
+          $push: { groups: group._id },
+        });
+      }
     }
 
     res.status(201).json({
@@ -136,6 +142,10 @@ exports.updateGroup = async (req, res) => {
       { name, description, currency },
       { new: true }
     );
+
+    if (!group) {
+      return res.status(404).json({ message: "Group not found" });
+    }
 
     res.status(200).json({
       message: "Group updated successfully",

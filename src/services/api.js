@@ -1,4 +1,4 @@
-const API_BASE_URL = "http://localhost:5000/api";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000/api";
 
 class APIService {
   // Auth endpoints
@@ -116,7 +116,7 @@ class APIService {
   }
 
   // Expense endpoints
-  async addExpense(groupId, description, amount, category, splits) {
+  async addExpense(groupId, description, amount, category, splits, paidBy) {
     const token = localStorage.getItem("token");
     const response = await fetch(`${API_BASE_URL}/expenses`, {
       method: "POST",
@@ -124,7 +124,7 @@ class APIService {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ groupId, description, amount, category, splits }),
+      body: JSON.stringify({ groupId, description, amount, category, splits, paidBy }),
     });
     
     if (!response.ok) {
@@ -184,6 +184,12 @@ class APIService {
       },
       body: JSON.stringify({ groupId, from, to, amount, method, notes }),
     });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Failed to create settlement: ${response.status}`);
+    }
+    
     return response.json();
   }
 
@@ -199,8 +205,17 @@ class APIService {
     const token = localStorage.getItem("token");
     const response = await fetch(`${API_BASE_URL}/settlements/${settlementId}/complete`, {
       method: "PUT",
-      headers: { Authorization: `Bearer ${token}` },
+      headers: { 
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}` 
+      },
     });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Failed to complete settlement: ${response.status}`);
+    }
+    
     return response.json();
   }
 }

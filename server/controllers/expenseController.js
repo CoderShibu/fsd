@@ -4,13 +4,25 @@ const Group = require("../models/Group");
 // Add expense
 exports.addExpense = async (req, res) => {
   try {
-    const { groupId, description, amount, category, splits } = req.body;
+    const { groupId, description, amount, category, splits, paidBy } = req.body;
+
+    // Validation
+    if (!groupId || !description || !amount) {
+      return res.status(400).json({ message: "Missing required fields: groupId, description, amount" });
+    }
+
+    if (!splits || !Array.isArray(splits) || splits.length === 0) {
+      return res.status(400).json({ message: "Splits array is required and must not be empty" });
+    }
+
+    // Use provided paidBy or default to current user
+    const paidById = paidBy || req.userId;
 
     const expense = new Expense({
       groupId,
       description,
       amount,
-      paidBy: req.userId,
+      paidBy: paidById,
       category,
       splits: splits.map((split) => ({
         userId: split.userId,
@@ -60,6 +72,10 @@ exports.updateExpense = async (req, res) => {
       { new: true }
     );
 
+    if (!expense) {
+      return res.status(404).json({ message: "Expense not found" });
+    }
+
     res.status(200).json({
       message: "Expense updated successfully",
       expense,
@@ -76,12 +92,14 @@ exports.deleteExpense = async (req, res) => {
 
     const expense = await Expense.findByIdAndDelete(expenseId);
 
-    if (expense) {
-      await Group.findByIdAndUpdate(expense.groupId, {
-        $pull: { expenses: expenseId },
-        $inc: { totalAmount: -expense.amount },
-      });
+    if (!expense) {
+      return res.status(404).json({ message: "Expense not found" });
     }
+
+    await Group.findByIdAndUpdate(expense.groupId, {
+      $pull: { expenses: expenseId },
+      $inc: { totalAmount: -expense.amount },
+    });
 
     res.status(200).json({
       message: "Expense deleted successfully",
@@ -101,17 +119,21 @@ exports.calculateDebts = async (req, res) => {
     const debts = {};
 
     expenses.forEach((expense) => {
-      expense.splits.forEach((split) => {
-        const key = `${split.userId._id}-${expense.paidBy._id}`;
-        if (!debts[key]) {
-          debts[key] = {
-            from: split.userId,
-            to: expense.paidBy,
-            amount: 0,
-          };
-        }
-        debts[key].amount += split.amount;
-      });
+      if (expense.splits && Array.isArray(expense.splits) && expense.paidBy && expense.paidBy._id) {
+        expense.splits.forEach((split) => {
+          if (split.userId && split.userId._id && split.amount) {
+            const key = `${split.userId._id}-${expense.paidBy._id}`;
+            if (!debts[key]) {
+              debts[key] = {
+                from: split.userId,
+                to: expense.paidBy,
+                amount: 0,
+              };
+            }
+            debts[key].amount += split.amount;
+          }
+        });
+      }
     });
 
     const debtList = Object.values(debts).filter((debt) => debt.amount > 0);

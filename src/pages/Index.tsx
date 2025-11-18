@@ -1,5 +1,5 @@
 import { useState, useMemo, useEffect } from "react";
-import { Plus, Users, Activity, PieChart, User as UserIcon, X, TrendingUp, CreditCard, CheckCircle, LogIn } from "lucide-react";
+import { Plus, Users, Activity, PieChart, User as UserIcon, X, TrendingUp, CreditCard, CheckCircle, LogIn, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GroupCard } from "@/components/GroupCard";
@@ -38,7 +38,8 @@ interface Settlement {
 
 interface UserDebt {
   person: string;
-  owes: Record<string, number>;
+  personId?: string;
+  owes: Record<string, number | { amount: number; userId: string }>;
   owed: Record<string, number>;
 }
 
@@ -46,7 +47,7 @@ interface UserDebt {
 const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp }: {
   groups: any[];
   calculateGroupDebts: (groupId: string | number) => Promise<UserDebt[]>;
-  handleSettleUp: (from: string, to: string, amount: number, groupId: string | number) => void;
+  handleSettleUp: (from: string | any, to: string | any, amount: number, groupId: string | number) => Promise<void>;
 }) => {
   const [groupDebtsMap, setGroupDebtsMap] = useState<Record<string, UserDebt[]>>({});
 
@@ -81,24 +82,28 @@ const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp }: {
             ) : (
               <div className="space-y-3">
                 {groupDebts.map((debt, idx) =>
-                  Object.entries(debt.owes).map(([creditor, amount]) => (
-                    <div key={`${debt.person}-${creditor}-${idx}`} className="flex items-center justify-between p-3 bg-card rounded-lg border border-border/50">
-                      <div>
-                        <p className="font-medium">
-                          {debt.person} owes {creditor}
-                        </p>
-                        <p className="text-sm text-muted-foreground">₹{amount.toFixed(2)}</p>
+                  Object.entries(debt.owes).map(([creditor, creditorData]) => {
+                    const amount = typeof creditorData === 'object' ? creditorData.amount : creditorData;
+                    const creditorId = typeof creditorData === 'object' ? creditorData.userId : null;
+                    return (
+                      <div key={`${debt.person}-${creditor}-${idx}`} className="flex items-center justify-between p-3 bg-card rounded-lg border border-border/50">
+                        <div>
+                          <p className="font-medium">
+                            {debt.person} owes {creditor}
+                          </p>
+                          <p className="text-sm text-muted-foreground">₹{amount.toFixed(2)}</p>
+                        </div>
+                        <Button
+                          size="sm"
+                          onClick={() => {
+                            handleSettleUp(debt.personId || debt.person, creditorId || creditor, amount, groupId);
+                          }}
+                        >
+                          Mark Paid
+                        </Button>
                       </div>
-                      <Button
-                        size="sm"
-                        onClick={() => {
-                          handleSettleUp(debt.person, creditor, amount, groupId);
-                        }}
-                      >
-                        Mark Paid
-                      </Button>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             )}
@@ -133,7 +138,7 @@ const Index = () => {
     description: "", 
     amount: "", 
     category: "Food",
-    paidBy: currentUser,
+    paidBy: "",
     splitMembers: ""
   });
 
@@ -184,6 +189,7 @@ const Index = () => {
           
           // Load expenses for all groups
           const allExpenses: any[] = [];
+          const allSettlements: any[] = [];
           for (const group of groupsResponse.groups) {
             const groupId = group._id || group.id;
             try {
@@ -194,8 +200,19 @@ const Index = () => {
             } catch (err) {
               console.error(`Error loading expenses for group ${groupId}:`, err);
             }
+            
+            // Load settlements for all groups
+            try {
+              const settlementsResponse = await api.getGroupSettlements(groupId);
+              if (settlementsResponse.settlements) {
+                allSettlements.push(...settlementsResponse.settlements);
+              }
+            } catch (err) {
+              console.error(`Error loading settlements for group ${groupId}:`, err);
+            }
           }
           setExpenses(allExpenses);
+          setSettlements(allSettlements);
         }
       }
     } catch (error: any) {
@@ -245,10 +262,16 @@ const Index = () => {
     try {
       const response = await api.calculateDebts(groupId);
       if (response.debts) {
-        // Transform backend debt format to frontend format
+        // Transform backend debt format to frontend format, preserving user IDs
         return response.debts.map((debt: any) => ({
           person: debt.from?.name || debt.from?.email || "Unknown",
-          owes: { [debt.to?.name || debt.to?.email || "Unknown"]: debt.amount },
+          personId: debt.from?._id || debt.from?.id,
+          owes: { 
+            [debt.to?.name || debt.to?.email || "Unknown"]: {
+              amount: debt.amount,
+              userId: debt.to?._id || debt.to?.id
+            }
+          },
           owed: {},
         }));
       }
@@ -348,6 +371,11 @@ const Index = () => {
       return;
     }
 
+    if (!expenseForm.paidBy) {
+      toast.error("Error", { description: "Please select who paid for this expense" });
+      return;
+    }
+
     const group = getGroupDetails(selectedGroupId);
     if (!group) {
       toast.error("Error", { description: "Group not found" });
@@ -367,7 +395,7 @@ const Index = () => {
     const splits = group.members?.map((member: any) => {
       // Handle populated member structure
       const userId = typeof member === 'object' 
-        ? (member.user?._id || member.user || member._id || member.id)
+        ? (member.user?._id || member.user?.id || member.user || member._id || member.id)
         : member;
       return {
         userId: userId,
@@ -384,7 +412,8 @@ const Index = () => {
         expenseForm.description,
         amount,
         expenseForm.category,
-        splits
+        splits,
+        expenseForm.paidBy // Pass the paidBy user ID
       );
 
       console.log("Expense response:", response);
@@ -401,7 +430,7 @@ const Index = () => {
           setGroups(groupsResponse.groups);
         }
         
-        setExpenseForm({ description: "", amount: "", category: "Food", paidBy: currentUser?.name || "You", splitMembers: "" });
+        setExpenseForm({ description: "", amount: "", category: "Food", paidBy: "", splitMembers: "" });
         setShowAddExpenseModal(false);
         toast.success("Expense Added!", {
           description: `₹${amount} split equally among ${splitCount} members.`,
@@ -417,21 +446,103 @@ const Index = () => {
     }
   };
 
-  const handleSettleUp = (from: string, to: string, amount: number, groupId: number) => {
-    const settlement: Settlement = {
-      id: Math.max(0, ...settlements.map(s => s.id)) + 1,
-      groupId,
-      from,
-      to,
-      amount,
-      status: "settled",
-      date: new Date().toISOString().split("T")[0],
-    };
+  const handleSettleUp = async (from: string | any, to: string | any, amount: number, groupId: string | number) => {
+    try {
+      setLoading(true);
+      
+      // Get user IDs - if they're already IDs, use them; otherwise find by name
+      let fromId = from;
+      let toId = to;
+      
+      // If from/to are names (strings), find their IDs from the group
+      const group = getGroupDetails(groupId);
+      if (group && group.members) {
+        if (typeof from === 'string' && !from.match(/^[0-9a-fA-F]{24}$/)) {
+          // It's a name, find the ID
+          const fromMember = group.members.find((m: any) => 
+            (m.user?.name === from || m.name === from)
+          );
+          fromId = fromMember?.user?._id || fromMember?.user?.id || fromMember?.user || fromMember?._id || from;
+        }
+        
+        if (typeof to === 'string' && !to.match(/^[0-9a-fA-F]{24}$/)) {
+          // It's a name, find the ID
+          const toMember = group.members.find((m: any) => 
+            (m.user?.name === to || m.name === to)
+          );
+          toId = toMember?.user?._id || toMember?.user?.id || toMember?.user || toMember?._id || to;
+        }
+      }
 
-    setSettlements([...settlements, settlement]);
-    toast.success("Settlement Recorded!", {
-      description: `${from} paid ₹${amount} to ${to}.`,
-    });
+      // Ensure amount is a number
+      const settlementAmount = typeof amount === 'number' ? amount : Number(amount);
+      
+      if (isNaN(settlementAmount) || settlementAmount <= 0) {
+        toast.error("Error", { description: "Invalid settlement amount" });
+        return;
+      }
+
+      console.log("Creating settlement:", { groupId, from: fromId, to: toId, amount: settlementAmount });
+      
+      // Call backend API to create settlement
+      const response = await api.createSettlement(
+        groupId,
+        fromId,
+        toId,
+        settlementAmount,
+        "cash", // default method
+        "" // no notes
+      );
+
+      console.log("Settlement response:", response);
+
+      if (response.settlement || response.message) {
+        const settlementId = response.settlement?._id || response.settlement?.id;
+        
+        // Mark settlement as completed since user clicked "Mark Paid"
+        if (settlementId) {
+          try {
+            await api.completeSettlement(settlementId);
+            console.log("Settlement marked as completed");
+          } catch (err) {
+            console.error("Error marking settlement as completed:", err);
+            // Continue anyway - settlement was created
+          }
+        }
+
+        // Reload settlements for all groups to update pending payments count
+        try {
+          const allSettlements: any[] = [];
+          for (const group of groups) {
+            const gId = group._id || group.id;
+            try {
+              const settlementsResponse = await api.getGroupSettlements(gId);
+              if (settlementsResponse.settlements) {
+                allSettlements.push(...settlementsResponse.settlements);
+              }
+            } catch (err) {
+              console.error(`Error reloading settlements for group ${gId}:`, err);
+            }
+          }
+          setSettlements(allSettlements);
+        } catch (err) {
+          console.error("Error reloading settlements:", err);
+        }
+
+        // Note: Debts will be reloaded when SettleTab component re-renders
+
+        toast.success("Settlement Recorded!", {
+          description: `Settlement of ₹${amount.toFixed(2)} has been recorded and marked as paid in the database.`,
+        });
+      } else {
+        toast.error("Error", { description: response.message || "Failed to record settlement" });
+      }
+    } catch (error: any) {
+      console.error("Error creating settlement:", error);
+      toast.error("Error", { description: error.message || "Failed to record settlement. Please try again." });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleSaveProfile = async () => {
@@ -463,6 +574,34 @@ const Index = () => {
     } finally {
       setLoading(false);
     }
+  };
+
+  const handleLogout = () => {
+    // Clear authentication token
+    localStorage.removeItem("token");
+    
+    // Reset all state
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setGroups([]);
+    setExpenses([]);
+    setSettlements([]);
+    setSelectedGroupId(null);
+    
+    // Reset forms
+    setAuthForm({ name: "", email: "", password: "", phone: "" });
+    setProfileForm({ name: "", email: "", phone: "", currency: "INR" });
+    setGroupForm({ name: "", description: "", currency: "INR", members: "" });
+    setExpenseForm({ description: "", amount: "", category: "Food", paidBy: "", splitMembers: "" });
+    
+    // Close profile modal and show auth modal
+    setShowProfileModal(false);
+    setShowAuthModal(true);
+    setIsLogin(true);
+    
+    toast.success("Logged Out", {
+      description: "You have been successfully logged out.",
+    });
   };
 
   // Memoized calculations for analytics
@@ -541,7 +680,13 @@ const Index = () => {
           <div className="card-glass">
             <p className="text-sm text-muted-foreground mb-1">Pending Payments</p>
             <p className="text-3xl font-heading font-bold text-destructive">
-              {settlements.filter(s => s.status === "pending").length}
+              {settlements.filter(s => {
+                const status = s.status?.toLowerCase() || "";
+                const userId = currentUser?._id || currentUser?.id;
+                const fromId = s.from?._id || s.from?.id || s.from;
+                // Count settlements where status is pending and current user is the one who owes
+                return status === "pending" && (fromId?.toString() === userId?.toString() || fromId === userId);
+              }).length}
             </p>
           </div>
         </div>
@@ -893,9 +1038,20 @@ const Index = () => {
                   onChange={(e) => setExpenseForm({ ...expenseForm, paidBy: e.target.value })}
                   className="w-full h-10 px-3 rounded-md border border-input bg-background text-foreground"
                 >
-                  {selectedGroupId && getGroupDetails(selectedGroupId)?.members?.map((member: any) => {
-                    const memberName = typeof member === 'object' ? (member.user?.name || member.name || "Unknown") : member;
-                    return <option key={memberName}>{memberName}</option>;
+                  <option value="">Select a member</option>
+                  {selectedGroupId && getGroupDetails(selectedGroupId)?.members?.map((member: any, index: number) => {
+                    // Handle populated member structure from backend
+                    const userId = typeof member === 'object' 
+                      ? (member.user?._id || member.user?.id || member.user || member._id || member.id)
+                      : member;
+                    const memberName = typeof member === 'object' 
+                      ? (member.user?.name || member.name || "Unknown")
+                      : (member || "Unknown");
+                    return (
+                      <option key={userId || index} value={userId}>
+                        {memberName}
+                      </option>
+                    );
                   })}
                 </select>
               </div>
@@ -931,10 +1087,10 @@ const Index = () => {
 
       {/* Profile Modal */}
       {showProfileModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowProfileModal(false)}></div>
-          <div className="relative bg-card rounded-lg p-6 w-full max-w-md shadow-xl border border-border/50">
-            <div className="flex items-center justify-between mb-4">
+          <div className="relative bg-card rounded-lg p-6 w-full max-w-md shadow-xl border border-border/50 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-4 sticky top-0 bg-card pb-2">
               <h2 className="text-2xl font-heading font-bold">Profile</h2>
               <button onClick={() => setShowProfileModal(false)} className="text-muted-foreground hover:text-foreground">
                 <X className="w-5 h-5" />
@@ -966,7 +1122,18 @@ const Index = () => {
                 />
               </div>
 
-              <div className="flex gap-3 pt-4">
+              <div className="pt-4 border-t border-border">
+                <Button 
+                  variant="destructive" 
+                  className="w-full" 
+                  onClick={handleLogout}
+                >
+                  <LogOut className="w-4 h-4 mr-2" />
+                  Logout
+                </Button>
+              </div>
+
+              <div className="flex gap-3 pt-2">
                 <Button variant="outline" className="flex-1" onClick={() => setShowProfileModal(false)}>
                   Cancel
                 </Button>
