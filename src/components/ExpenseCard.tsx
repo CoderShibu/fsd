@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 interface ExpenseCardProps {
   description: string;
   amount: number;
-  paidBy: string;
+  paidBy: string | { name?: string; email?: string };
   date: string;
   category: string;
   splitWith: number;
@@ -19,6 +19,12 @@ const categoryColors: Record<string, string> = {
   accommodation: "bg-purple-500/10 text-purple-500 border-purple-500/20",
   entertainment: "bg-pink-500/10 text-pink-500 border-pink-500/20",
   other: "bg-muted text-muted-foreground border-border",
+};
+
+const getPayerName = (payer: string | { name?: string; email?: string }) => {
+  if (!payer) return "Unknown";
+  if (typeof payer === "string") return payer;
+  return payer.name || payer.email || "Unknown";
 };
 
 export const ExpenseCard = ({
@@ -47,7 +53,7 @@ export const ExpenseCard = ({
           <div className="flex flex-col gap-1 text-sm text-muted-foreground">
             <div className="flex items-center gap-2">
               <User className="w-3.5 h-3.5" />
-              <span>Paid by {paidBy}</span>
+              <span>Paid by {getPayerName(paidBy)}</span>
             </div>
             <div className="flex items-center gap-2">
               <Calendar className="w-3.5 h-3.5" />

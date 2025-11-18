@@ -1,10 +1,16 @@
 const User = require("../models/User");
 const jwt = require("jsonwebtoken");
+const { normalizeIndianPhone } = require("../utils/phone");
 
 // Register user
 exports.register = async (req, res) => {
   try {
     const { name, email, password, phone } = req.body;
+
+    const normalizedPhone = normalizeIndianPhone(phone);
+    if (normalizedPhone === null) {
+      return res.status(400).json({ message: "Please provide a valid Indian phone number" });
+    }
 
     // Check if user already exists
     const existingUser = await User.findOne({ email });
@@ -17,7 +23,7 @@ exports.register = async (req, res) => {
       name,
       email,
       password,
-      phone,
+      phone: normalizedPhone || "",
     });
 
     await user.save();
@@ -98,9 +104,14 @@ exports.updateProfile = async (req, res) => {
   try {
     const { name, phone, profilePicture, currency } = req.body;
 
+    const normalizedPhone = normalizeIndianPhone(phone);
+    if (normalizedPhone === null) {
+      return res.status(400).json({ message: "Please provide a valid Indian phone number" });
+    }
+
     const user = await User.findByIdAndUpdate(
       req.userId,
-      { name, phone, profilePicture, currency },
+      { name, phone: normalizedPhone || "", profilePicture, currency },
       { new: true }
     );
 

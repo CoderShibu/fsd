@@ -1,5 +1,6 @@
 const mongoose = require("mongoose");
 const bcrypt = require("bcryptjs");
+const { normalizeIndianPhone } = require("../utils/phone");
 
 const userSchema = new mongoose.Schema(
   {
@@ -20,6 +21,13 @@ const userSchema = new mongoose.Schema(
     phone: {
       type: String,
       default: "",
+      set: (value) => {
+        const normalized = normalizeIndianPhone(value);
+        if (normalized === null) {
+          throw new Error("Invalid Indian phone number");
+        }
+        return normalized || "";
+      },
     },
     profilePicture: {
       type: String,
