@@ -4,6 +4,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { GroupCard } from "@/components/GroupCard";
 import { ExpenseCard } from "@/components/ExpenseCard";
+import { AddExpenseModal } from "@/components/AddExpenseModal";
+import { GroupBalanceCard } from "@/components/GroupBalanceCard";
+import { SettlementsCard } from "@/components/SettlementsCard";
 import { toast } from "sonner";
 import api from "@/services/api";
 
@@ -149,6 +152,7 @@ const Index = () => {
   const [isLogin, setIsLogin] = useState(true);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [balanceRefreshTrigger, setBalanceRefreshTrigger] = useState(0);
   
   // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -571,6 +575,9 @@ const buildMemberMap = (groupList: any[] = []) => {
         if (groupsResponse.groups) {
           setGroups(groupsResponse.groups);
         }
+        
+        // Trigger balance refresh
+        setBalanceRefreshTrigger(prev => prev + 1);
         
         setExpenseForm({ description: "", amount: "", category: "Food", paidBy: payerId, splitMembers: "" });
         setShowAddExpenseModal(false);
@@ -1048,81 +1055,55 @@ const buildMemberMap = (groupList: any[] = []) => {
         </div>
       )}
 
-      {/* Add Expense Modal */}
-      {showAddExpenseModal && (
+      {/* Add Expense Modal - New Component */}
+      {showAddExpenseModal && selectedGroupId && (
+        <AddExpenseModal
+          open={showAddExpenseModal}
+          onOpenChange={setShowAddExpenseModal}
+          groupId={selectedGroupId}
+          members={getMembersForGroup(selectedGroupId)}
+          onExpenseAdded={() => {
+            // Reload expenses and trigger balance refresh
+            api.getGroupExpenses(selectedGroupId).then((response) => {
+              if (response.expenses) {
+                setExpenses(response.expenses);
+              }
+            });
+            setBalanceRefreshTrigger(prev => prev + 1);
+          }}
+        />
+      )}
+
+      {/* Group Details Modal */}
+      {showGroupDetailsModal && selectedGroupId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center">
-          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowAddExpenseModal(false)}></div>
-          <div className="relative bg-card rounded-lg p-6 w-full max-w-md shadow-xl border border-border/50 max-h-96 overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-2xl font-heading font-bold">Add Expense</h2>
-              <button onClick={() => setShowAddExpenseModal(false)} className="text-muted-foreground hover:text-foreground">
+          <div className="absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={() => setShowGroupDetailsModal(false)}></div>
+          <div className="relative bg-card rounded-lg p-6 w-full max-w-2xl shadow-xl border border-border/50 max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-2xl font-heading font-bold">{getGroupDetails(selectedGroupId)?.name}</h2>
+              <button onClick={() => setShowGroupDetailsModal(false)} className="text-muted-foreground hover:text-foreground">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="text-sm font-medium mb-2 block">Description</label>
-                <Input
-                  placeholder="e.g., Dinner"
-                  value={expenseForm.description}
-                  onChange={(e) => setExpenseForm({ ...expenseForm, description: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Amount</label>
-                <Input
-                  type="number"
-                  placeholder="0.00"
-                  value={expenseForm.amount}
-                  onChange={(e) => setExpenseForm({ ...expenseForm, amount: e.target.value })}
-                />
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Paid By</label>
-                  <select
-                    value={expenseForm.paidBy}
-                    onChange={(e) => setExpenseForm({ ...expenseForm, paidBy: e.target.value })}
-                    className="w-full h-10 px-3 rounded-md border border-input bg-background text-foreground"
-                  >
-                    {selectedGroupId && getMembersForGroup(selectedGroupId).length > 0 ? (
-                      getMembersForGroup(selectedGroupId).map((member) => (
-                        <option key={member.id} value={member.id}>
-                          {member.name}
-                        </option>
-                      ))
-                    ) : (
-                      currentUserId && (
-                        <option value={currentUserId}>{currentUser?.name || "You"}</option>
-                      )
-                    )}
-                  </select>
-              </div>
-              <div>
-                <label className="text-sm font-medium mb-2 block">Category</label>
-                <select
-                  value={expenseForm.category}
-                  onChange={(e) => setExpenseForm({ ...expenseForm, category: e.target.value })}
-                  className="w-full h-10 px-3 rounded-md border border-input bg-background text-foreground"
-                >
-                  <option>Food</option>
-                  <option>Transport</option>
-                  <option>Accommodation</option>
-                  <option>Entertainment</option>
-                  <option>Shopping</option>
-                  <option>Utilities</option>
-                  <option>Other</option>
-                </select>
-              </div>
+            <div className="space-y-6">
+              {/* Balances */}
+              <GroupBalanceCard groupId={selectedGroupId} refreshTrigger={balanceRefreshTrigger} />
 
-              <div className="flex gap-3 pt-4">
-                <Button variant="outline" className="flex-1" onClick={() => setShowAddExpenseModal(false)}>
-                  Cancel
-                </Button>
-                <Button className="flex-1" onClick={handleAddExpense}>
-                  Add Expense
-                </Button>
-              </div>
+              {/* Settlements */}
+              <SettlementsCard groupId={selectedGroupId} refreshTrigger={balanceRefreshTrigger} />
+
+              {/* Add Expense Button */}
+              <Button 
+                className="w-full" 
+                onClick={() => {
+                  setShowGroupDetailsModal(false);
+                  setShowAddExpenseModal(true);
+                }}
+              >
+                <Plus className="w-4 h-4 mr-2" />
+                Add Expense
+              </Button>
             </div>
           </div>
         </div>

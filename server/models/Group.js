@@ -23,6 +23,26 @@ const groupSchema = new mongoose.Schema(
         },
       },
     ],
+    balances: [
+      {
+        userId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+        },
+        totalPaid: {
+          type: Number,
+          default: 0,
+        },
+        totalShare: {
+          type: Number,
+          default: 0,
+        },
+        netBalance: {
+          type: Number,
+          default: 0,
+        },
+      },
+    ],
     currency: {
       type: String,
       default: "INR",

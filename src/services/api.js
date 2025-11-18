@@ -135,9 +135,44 @@ class APIService {
     return response.json();
   }
 
+  async addExpenseWithSplit(groupId, description, amount, category, paidBy, participants, splitType = "equal", splitDetails) {
+    const token = localStorage.getItem("token");
+    const response = await fetch(`${API_BASE_URL}/expenses`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({ groupId, description, amount, category, paidBy, participants, splitType, splitDetails }),
+    });
+    
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({ message: `HTTP error! status: ${response.status}` }));
+      throw new Error(error.message || `Failed to add expense: ${response.status}`);
+    }
+    
+    return response.json();
+  }
+
   async getGroupExpenses(groupId) {
     const token = localStorage.getItem("token");
-    const response = await fetch(`${API_BASE_URL}/expenses/${groupId}`, {
+    const response = await fetch(`${API_BASE_URL}/expenses/group/${groupId}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.json();
+  }
+
+  async getGroupBalance(groupId) {
+    const token = localStorage.getItem("token");
+    const response = await fetch(`${API_BASE_URL}/expenses/group/${groupId}/balance`, {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    return response.json();
+  }
+
+  async getGroupSettlements(groupId) {
+    const token = localStorage.getItem("token");
+    const response = await fetch(`${API_BASE_URL}/expenses/group/${groupId}/settlements`, {
       headers: { Authorization: `Bearer ${token}` },
     });
     return response.json();

@@ -15,6 +15,10 @@ const expenseSchema = new mongoose.Schema(
       type: Number,
       required: true,
     },
+    currency: {
+      type: String,
+      default: "INR",
+    },
     paidBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -25,6 +29,28 @@ const expenseSchema = new mongoose.Schema(
       enum: ["Food", "Transport", "Accommodation", "Entertainment", "Shopping", "Utilities", "Other"],
       default: "Other",
     },
+    splitType: {
+      type: String,
+      enum: ["equal", "exact", "percentage", "itemized"],
+      default: "equal",
+    },
+    participants: [
+      {
+        userId: {
+          type: mongoose.Schema.Types.ObjectId,
+          ref: "User",
+        },
+        share: {
+          type: Number,
+          required: true,
+        },
+        paid: {
+          type: Number,
+          default: 0,
+        },
+      },
+    ],
+    splitDetails: mongoose.Schema.Types.Mixed,
     splits: [
       {
         userId: {
