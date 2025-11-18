@@ -11,18 +11,26 @@ exports.addExpense = async (req, res) => {
       return res.status(400).json({ message: "Missing required fields: groupId, description, amount" });
     }
 
+    const group = await Group.findById(groupId);
+    if (!group) {
+      return res.status(404).json({ message: "Group not found" });
+    }
+
+    const payerId = paidBy || req.userId;
+    const payerInGroup = group.members.some((member) => member.user?.toString() === payerId.toString());
+    if (!payerInGroup) {
+      return res.status(403).json({ message: "Selected payer is not part of this group" });
+    }
+
     if (!splits || !Array.isArray(splits) || splits.length === 0) {
       return res.status(400).json({ message: "Splits array is required and must not be empty" });
     }
-
-    // Use provided paidBy or default to current user
-    const paidById = paidBy || req.userId;
 
     const expense = new Expense({
       groupId,
       description,
       amount,
-      paidBy: paidById,
+      paidBy: payerId,
       category,
       splits: splits.map((split) => ({
         userId: split.userId,

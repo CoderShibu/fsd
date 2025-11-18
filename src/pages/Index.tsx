@@ -16,12 +16,41 @@ interface Group {
   currency: string;
 }
 
+const formatIndianPhoneDisplay = (value: string) => {
+  if (!value) return "";
+  const digits = value.replace(/\D/g, "").slice(-10);
+  if (!digits) return "";
+  const first = digits.slice(0, 5);
+  const second = digits.slice(5);
+  return second ? `+91 ${first} ${second}` : `+91 ${first}`;
+};
+
+const formatIndianPhoneInput = (value: string) => {
+  if (!value) return "";
+  const digits = value.replace(/\D/g, "").slice(0, 10);
+  if (!digits) return "";
+  const first = digits.slice(0, 5);
+  const second = digits.slice(5);
+  return second ? `+91 ${first} ${second}` : `+91 ${first}`;
+};
+
+const normalizeIndianPhone = (value: string) => {
+  if (value === undefined || value === null) return "";
+  const digits = value.replace(/\D/g, "");
+  if (!digits) return "";
+  const trimmed = digits.slice(-10);
+  if (trimmed.length !== 10) {
+    return null;
+  }
+  return `+91${trimmed}`;
+};
+
 interface Expense {
   id: number;
   groupId: number;
   description: string;
   amount: number;
-  paidBy: string;
+  paidBy: string | { _id?: string; name?: string; email?: string };
   splits: Record<string, number>;
   date: string;
   category: string;
@@ -247,6 +276,7 @@ const Index = () => {
   // Authentication state
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [currentUser, setCurrentUser] = useState<any>(null);
+  const currentUserId = currentUser?._id || currentUser?.id || "";
   const [authForm, setAuthForm] = useState({ name: "", email: "", password: "", phone: "" });
   const [profileForm, setProfileForm] = useState({ name: "", email: "", phone: "", currency: "INR" });
   
@@ -272,6 +302,7 @@ const Index = () => {
   const [expenses, setExpenses] = useState<any[]>([]);
   const [settlements, setSettlements] = useState<any[]>([]);
   const [pendingPaymentsCount, setPendingPaymentsCount] = useState<number>(0);
+  const [groupMembersMap, setGroupMembersMap] = useState<Record<string, { id: string; name: string }[]>>({});
 
   // Format phone number to Indian format (+91 XXXXXXXXXX)
   const formatIndianPhone = (value: string): string => {
@@ -354,6 +385,7 @@ const Index = () => {
         
         if (groupsResponse.groups) {
           setGroups(groupsResponse.groups);
+          setGroupMembersMap(buildMemberMap(groupsResponse.groups));
           
           // Load expenses for all groups
           const allExpenses: any[] = [];
@@ -406,7 +438,12 @@ const Index = () => {
       if (isLogin) {
         response = await api.login(authForm.email, authForm.password);
       } else {
-        response = await api.register(authForm.name, authForm.email, authForm.password, authForm.phone);
+        const normalizedPhone = normalizeIndianPhone(authForm.phone);
+        if (!normalizedPhone) {
+          toast.error("Invalid phone", { description: "Enter a valid 10-digit Indian mobile number." });
+          return;
+        }
+        response = await api.register(authForm.name, authForm.email, authForm.password, normalizedPhone);
       }
 
       console.log("Auth response:", response);
@@ -611,6 +648,136 @@ const Index = () => {
     return totalAmount / memberCount;
   };
 
+  const getMembersForGroup = (groupId: string | number | null | undefined) => {
+    const key = normalizeGroupKey(groupId);
+    if (!key) return [];
+    return groupMembersMap[key] || [];
+  };
+
+  const extractMemberUser = (member: any) => {
+    if (!member) return null;
+    if (typeof member === "object") {
+      if ("user" in member && member.user !== undefined) {
+        return member.user;
+      }
+      return member;
+    }
+    return member;
+  };
+
+  const getMemberId = (member: any) => {
+    const value = extractMemberUser(member);
+    if (!value) return "";
+    if (typeof value === "string") return value;
+    if (typeof value === "object") {
+      return value._id || value.id || (typeof value.toString === "function" ? value.toString() : "");
+    }
+    return "";
+  };
+
+const getMemberName = (member: any) => {
+  const value = extractMemberUser(member);
+  if (!value) return "Unknown member";
+  if (typeof value === "string") return value;
+  if (typeof value === "object") {
+    return value.name || value.email || (typeof value.toString === "function" ? value.toString() : "Unknown member");
+  }
+  return "Unknown member";
+};
+
+const normalizeMembers = (members: any[] = []) =>
+  members
+    .map((member) => {
+      const id = getMemberId(member);
+      if (!id) return null;
+      return {
+        id,
+        name: getMemberName(member),
+      };
+    })
+    .filter(Boolean) as { id: string; name: string }[];
+
+const normalizeGroupKey = (groupId: any) => {
+  if (!groupId) return "";
+  if (typeof groupId === "string" || typeof groupId === "number") {
+    return String(groupId);
+  }
+  if (typeof groupId === "object") {
+    return (
+      groupId._id ||
+      groupId.id ||
+      (typeof groupId.toString === "function" ? groupId.toString() : "")
+    );
+  }
+  return "";
+};
+
+const buildMemberMap = (groupList: any[] = []) => {
+  const map: Record<string, { id: string; name: string }[]> = {};
+  groupList.forEach((group) => {
+    const key = normalizeGroupKey(group?._id || group?.id);
+    if (key) {
+      map[key] = normalizeMembers(group?.members);
+    }
+  });
+  return map;
+};
+
+  useEffect(() => {
+    if (!currentUserId) return;
+    setExpenseForm((prev) => {
+      if (prev.paidBy) {
+        return prev;
+      }
+      return { ...prev, paidBy: currentUserId };
+    });
+  }, [currentUserId]);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    const memberIds = getMembersForGroup(selectedGroupId).map((member) => member.id);
+    if (memberIds.length === 0) return;
+    setExpenseForm((prev) => {
+      if (prev.paidBy && memberIds.includes(prev.paidBy)) {
+        return prev;
+      }
+      return { ...prev, paidBy: memberIds[0] };
+    });
+  }, [selectedGroupId, groupMembersMap]);
+
+  useEffect(() => {
+    if (!selectedGroupId) return;
+    if (getMembersForGroup(selectedGroupId).length > 0) return;
+
+    let isMounted = true;
+
+    const loadGroupMembers = async () => {
+      try {
+        const response = await api.getGroupDetails(selectedGroupId);
+        if (!isMounted) return;
+        if (response.group?.members) {
+          const key = normalizeGroupKey(selectedGroupId);
+          if (key) {
+            setGroupMembersMap((prev) => ({
+              ...prev,
+              [key]: normalizeMembers(response.group.members),
+            }));
+          }
+        }
+      } catch (error) {
+        if (isMounted) {
+          console.error("Error loading group members:", error);
+        }
+      }
+    };
+
+    loadGroupMembers();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [selectedGroupId]);
+
   // Calculate group totals
   const getGroupTotals = (groupId: string | number) => {
     const groupExpenses = expenses.filter(e => {
@@ -671,6 +838,7 @@ const Index = () => {
         const groupsResponse = await api.getUserGroups();
         if (groupsResponse.groups) {
           setGroups(groupsResponse.groups);
+          setGroupMembersMap(buildMemberMap(groupsResponse.groups));
         }
         
         setGroupForm({ name: "", description: "", currency: "INR", members: "" });
@@ -703,6 +871,12 @@ const Index = () => {
     const group = getGroupDetails(selectedGroupId);
     if (!group) {
       toast.error("Error", { description: "Group not found" });
+      return;
+    }
+
+    const payerId = expenseForm.paidBy || currentUserId;
+    if (!payerId) {
+      toast.error("Error", { description: "Select who paid for this expense" });
       return;
     }
 
@@ -916,9 +1090,15 @@ const Index = () => {
 
     try {
       setLoading(true);
+      const normalizedPhone = normalizeIndianPhone(profileForm.phone);
+      if (normalizedPhone === null) {
+        toast.error("Invalid phone", { description: "Enter a valid 10-digit Indian mobile number." });
+        return;
+      }
+
       const response = await api.updateProfile(
         profileForm.name,
-        profileForm.phone,
+        normalizedPhone,
         "",
         profileForm.currency
       );
@@ -1631,6 +1811,9 @@ const Index = () => {
               <div className="flex gap-3 pt-2">
                 <Button variant="outline" className="flex-1" onClick={() => setShowProfileModal(false)}>
                   Cancel
+                </Button>
+                <Button variant="ghost" className="flex-1 text-destructive" onClick={handleLogout}>
+                  Logout
                 </Button>
                 <Button className="flex-1" onClick={handleSaveProfile}>
                   Save
