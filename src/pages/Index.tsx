@@ -1006,7 +1006,8 @@ const buildMemberMap = (groupList: any[] = []) => {
         return;
       }
 
-      console.log("Creating settlement:", { groupId, from: fromId, to: toId, amount: settlementAmount });
+      const paymentMethod = method || "cash";
+      console.log("Creating settlement:", { groupId, from: fromId, to: toId, amount: settlementAmount, method: paymentMethod });
       
       // Call backend API to create settlement
       const response = await api.createSettlement(
@@ -1014,7 +1015,7 @@ const buildMemberMap = (groupList: any[] = []) => {
         fromId,
         toId,
         settlementAmount,
-        method || "cash", // payment method
+        paymentMethod, // payment method
         "" // no notes
       );
 

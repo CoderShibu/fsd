@@ -59,6 +59,10 @@ exports.createSettlement = async (req, res) => {
     const result = await settlementsCollection.insertOne(settlementData);
     
     console.log("Settlement inserted successfully:", result.insertedId);
+    
+    // Verify the method was saved correctly
+    const insertedSettlement = await settlementsCollection.findOne({ _id: result.insertedId });
+    console.log("Verified settlement in database - method:", insertedSettlement?.method);
 
     // Fetch user details for population (using native queries)
     const fromUser = await User.findById(from).select("name email").lean();
@@ -98,12 +102,34 @@ exports.getGroupSettlements = async (req, res) => {
   try {
     const { groupId } = req.params;
 
-    const settlements = await Settlement.find({ groupId })
-      .populate("from", "name email")
-      .populate("to", "name email");
+    // Use native MongoDB query to ensure all fields including method are returned
+    const db = mongoose.connection.db;
+    const settlementsCollection = db.collection('settlements');
+    
+    // Find settlements using native driver
+    const settlementsDocs = await settlementsCollection.find({ 
+      groupId: new mongoose.Types.ObjectId(groupId) 
+    }).toArray();
+    
+    // Populate user details manually
+    const settlements = await Promise.all(settlementsDocs.map(async (doc) => {
+      const fromUser = await User.findById(doc.from).select("name email").lean();
+      const toUser = await User.findById(doc.to).select("name email").lean();
+      
+      return {
+        ...doc,
+        from: fromUser,
+        to: toUser,
+        _id: doc._id,
+        id: doc._id.toString()
+      };
+    }));
+
+    console.log("Retrieved settlements with methods:", settlements.map(s => ({ id: s._id, method: s.method })));
 
     res.status(200).json({ settlements });
   } catch (error) {
+    console.error("Error getting settlements:", error);
     res.status(500).json({ message: error.message });
   }
 };
