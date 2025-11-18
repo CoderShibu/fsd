@@ -11,6 +11,62 @@ exports.createGroup = async (req, res) => {
       return res.status(400).json({ message: "Group name is required" });
     }
 
+    // Parse members - can be array of IDs, or array of names/emails, or comma-separated string
+    let memberIds = [];
+    
+    if (members) {
+      // Handle array of member identifiers (IDs, names, or emails)
+      if (Array.isArray(members)) {
+        for (const member of members) {
+          // Check if it's already a MongoDB ObjectId
+          if (member.match && member.match(/^[0-9a-fA-F]{24}$/)) {
+            // It's an ObjectId
+            const user = await User.findById(member);
+            if (user && !memberIds.find(id => id.toString() === user._id.toString())) {
+              memberIds.push(user._id);
+            }
+          } else {
+            // It's a name or email - find user
+            const user = await User.findOne({
+              $or: [
+                { email: member.toLowerCase().trim() },
+                { name: { $regex: new RegExp(`^${member.trim()}$`, 'i') } }
+              ]
+            });
+            if (user && !memberIds.find(id => id.toString() === user._id.toString())) {
+              memberIds.push(user._id);
+            }
+          }
+        }
+      } else if (typeof members === 'string') {
+        // Handle comma-separated string
+        const memberList = members.split(',').map(m => m.trim()).filter(m => m.length > 0);
+        for (const member of memberList) {
+          // Check if it's already a MongoDB ObjectId
+          if (member.match && member.match(/^[0-9a-fA-F]{24}$/)) {
+            const user = await User.findById(member);
+            if (user && !memberIds.find(id => id.toString() === user._id.toString())) {
+              memberIds.push(user._id);
+            }
+          } else {
+            // It's a name or email - find user
+            const user = await User.findOne({
+              $or: [
+                { email: member.toLowerCase().trim() },
+                { name: { $regex: new RegExp(`^${member.trim()}$`, 'i') } }
+              ]
+            });
+            if (user && !memberIds.find(id => id.toString() === user._id.toString())) {
+              memberIds.push(user._id);
+            }
+          }
+        }
+      }
+    }
+
+    // Remove current user from members list if they're included (they're already admin)
+    memberIds = memberIds.filter(id => id.toString() !== req.userId.toString());
+
     const group = new Group({
       name,
       description: description || "",
@@ -20,33 +76,37 @@ exports.createGroup = async (req, res) => {
           user: req.userId,
           role: "admin",
         },
-        ...(members && Array.isArray(members) ? members.map((memberId) => ({
+        ...memberIds.map((memberId) => ({
           user: memberId,
           role: "member",
-        })) : []),
+        })),
       ],
     });
 
     await group.save();
 
-    // Add group to users
+    // Add group to current user
     await User.findByIdAndUpdate(req.userId, {
       $push: { groups: group._id },
     });
 
-    if (members && Array.isArray(members)) {
-      for (const memberId of members) {
-        await User.findByIdAndUpdate(memberId, {
-          $push: { groups: group._id },
-        });
-      }
+    // Add group to all members
+    for (const memberId of memberIds) {
+      await User.findByIdAndUpdate(memberId, {
+        $push: { groups: group._id },
+      });
     }
+
+    // Populate members before returning
+    const populatedGroup = await Group.findById(group._id)
+      .populate("members.user", "name email phone");
 
     res.status(201).json({
       message: "Group created successfully",
-      group,
+      group: populatedGroup,
     });
   } catch (error) {
+    console.error("Create group error:", error);
     res.status(500).json({ message: error.message });
   }
 };

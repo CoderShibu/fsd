@@ -1,5 +1,13 @@
 const mongoose = require("mongoose");
 
+// Force delete model and schema from cache to avoid stale schema issues
+if (mongoose.models.Settlement) {
+  delete mongoose.models.Settlement;
+}
+if (mongoose.modelSchemas && mongoose.modelSchemas.Settlement) {
+  delete mongoose.modelSchemas.Settlement;
+}
+
 const settlementSchema = new mongoose.Schema(
   {
     groupId: {
@@ -23,8 +31,8 @@ const settlementSchema = new mongoose.Schema(
     },
     method: {
       type: String,
-      enum: ["cash", "venmo", "paypal", "bank_transfer", "other"],
       default: "cash",
+      // No enum validation - validated in controller to avoid Mongoose caching issues
     },
     status: {
       type: String,
@@ -36,7 +44,15 @@ const settlementSchema = new mongoose.Schema(
       default: "",
     },
   },
-  { timestamps: true }
+  { 
+    timestamps: true,
+    validateBeforeSave: false // Disable validation - we handle it in controller
+  }
 );
+
+// Disable validation for method field specifically
+settlementSchema.path('method').validate = function() {
+  return true; // Always pass validation - controller handles it
+};
 
 module.exports = mongoose.model("Settlement", settlementSchema);

@@ -2,6 +2,7 @@ import { Calendar, User } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
+import { formatCurrency, formatCurrencySimple } from "@/lib/currency";
 
 interface ExpenseCardProps {
   description: string;
@@ -11,6 +12,7 @@ interface ExpenseCardProps {
   category: string;
   splitWith: number;
   yourShare: number;
+  currency?: string;
 }
 
 const categoryColors: Record<string, string> = {
@@ -29,6 +31,7 @@ export const ExpenseCard = ({
   category,
   splitWith,
   yourShare,
+  currency = "INR",
 }: ExpenseCardProps) => {
   return (
     <Card className="card-glass animate-slide-up hover-lift">
@@ -58,7 +61,7 @@ export const ExpenseCard = ({
 
         <div className="text-right">
           <p className="text-2xl font-heading font-bold text-foreground">
-            ₹{amount.toFixed(2)}
+            {formatCurrency(amount, currency)}
           </p>
           <p className="text-xs text-muted-foreground mt-1">
             split {splitWith} ways
@@ -70,7 +73,7 @@ export const ExpenseCard = ({
         <div className="flex items-center justify-between text-sm">
           <span className="text-muted-foreground">Your share</span>
           <span className="font-semibold text-primary flex items-center gap-1">
-            ₹{yourShare.toFixed(2)}
+            {formatCurrency(yourShare, currency)}
           </span>
         </div>
       </div>

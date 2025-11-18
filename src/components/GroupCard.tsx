@@ -2,6 +2,7 @@ import { Users, TrendingUp, TrendingDown } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { formatCurrency } from "@/lib/currency";
 
 interface GroupCardProps {
   name: string;
@@ -9,9 +10,10 @@ interface GroupCardProps {
   balance: number;
   lastActivity: string;
   onClick: () => void;
+  currency?: string;
 }
 
-export const GroupCard = ({ name, members, balance, lastActivity, onClick }: GroupCardProps) => {
+export const GroupCard = ({ name, members, balance, lastActivity, onClick, currency = "INR" }: GroupCardProps) => {
   const isPositive = balance >= 0;
 
   return (
@@ -43,7 +45,7 @@ export const GroupCard = ({ name, members, balance, lastActivity, onClick }: Gro
               isPositive ? "text-success" : "text-destructive"
             )}
           >
-            {isPositive ? "+" : ""}₹{Math.abs(balance).toFixed(2)}
+            {isPositive ? "+" : ""}{formatCurrency(Math.abs(balance), currency)}
           </p>
         </div>
 

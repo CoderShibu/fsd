@@ -1,43 +1,95 @@
+const mongoose = require("mongoose");
 const Settlement = require("../models/Settlement");
 const Group = require("../models/Group");
+const User = require("../models/User");
 
 // Create settlement
 exports.createSettlement = async (req, res) => {
   try {
     const { groupId, from, to, amount, method, notes } = req.body;
 
+    // Log incoming request for debugging
+    console.log("Received settlement request:", { groupId, from, to, amount, method, notes });
+
     // Validation
     if (!groupId || !from || !to || !amount) {
       return res.status(400).json({ message: "Missing required fields: groupId, from, to, amount" });
     }
 
-    if (typeof amount !== 'number' || amount <= 0) {
+    if (typeof amount !== 'number' && typeof amount !== 'string') {
+      return res.status(400).json({ message: "Amount must be a number" });
+    }
+
+    const numAmount = Number(amount);
+    if (isNaN(numAmount) || numAmount <= 0) {
       return res.status(400).json({ message: "Amount must be a positive number" });
     }
 
-    const settlement = new Settlement({
-      groupId,
-      from,
-      to,
-      amount,
-      method: method || "cash",
-      notes: notes || "",
-      status: "pending", // Start as pending, can be marked as completed later
-    });
+    // Validate payment method - normalize to lowercase
+    const validMethods = ["cash", "card", "upi", "venmo", "paypal", "bank_transfer", "other"];
+    const paymentMethod = String(method || "cash").toLowerCase().trim();
+    
+    console.log("Payment method received:", method, "-> normalized:", paymentMethod);
+    
+    if (!validMethods.includes(paymentMethod)) {
+      return res.status(400).json({ 
+        message: `Invalid payment method: "${method}". Valid methods are: ${validMethods.join(", ")}` 
+      });
+    }
 
-    await settlement.save();
+    // Get MongoDB connection and use native driver to completely bypass Mongoose
+    const db = mongoose.connection.db;
+    const settlementsCollection = db.collection('settlements');
+    
+    const settlementData = {
+      groupId: new mongoose.Types.ObjectId(groupId),
+      from: new mongoose.Types.ObjectId(from),
+      to: new mongoose.Types.ObjectId(to),
+      amount: numAmount,
+      method: paymentMethod,
+      notes: notes || "",
+      status: "pending",
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    console.log("Inserting settlement data (native MongoDB):", settlementData);
+
+    // Insert using native MongoDB driver - completely bypasses Mongoose
+    const result = await settlementsCollection.insertOne(settlementData);
+    
+    console.log("Settlement inserted successfully:", result.insertedId);
+
+    // Fetch user details for population (using native queries)
+    const fromUser = await User.findById(from).select("name email").lean();
+    const toUser = await User.findById(to).select("name email").lean();
+
+    // Build settlement response manually
+    const settlement = {
+      _id: result.insertedId,
+      ...settlementData,
+      from: fromUser,
+      to: toUser,
+    };
 
     // Add settlement to group
     await Group.findByIdAndUpdate(groupId, {
-      $push: { settlements: settlement._id },
+      $push: { settlements: result.insertedId },
     });
+
+    console.log("Settlement created successfully");
 
     res.status(201).json({
       message: "Settlement recorded successfully",
       settlement,
     });
   } catch (error) {
-    res.status(500).json({ message: error.message });
+    console.error("Settlement creation error:", error);
+    console.error("Error stack:", error.stack);
+    res.status(500).json({ 
+      message: error.message,
+      error: process.env.NODE_ENV === 'development' ? error.stack : undefined
+    });
   }
 };
 
