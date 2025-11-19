@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "server": "node server/server.js",
     "server:dev": "nodemon server/server.js",
-    "start": "concurrently \"npm run server\" \"npm run dev\""
+    "start": "concurrently \"npm run server\" \"npm run dev\"",
+    "start:ngrok": "echo Please use start-with-ngrok.bat (Windows) or start-with-ngrok.sh (Mac/Linux) to start with ngrok tunnels"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

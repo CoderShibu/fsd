@@ -104,9 +104,13 @@ exports.updateProfile = async (req, res) => {
   try {
     const { name, phone, profilePicture, currency } = req.body;
 
-    const normalizedPhone = normalizeIndianPhone(phone);
-    if (normalizedPhone === null) {
-      return res.status(400).json({ message: "Please provide a valid Indian phone number" });
+    // Allow empty phone number, but if provided, it must be valid
+    let normalizedPhone = "";
+    if (phone && phone.trim() !== "") {
+      normalizedPhone = normalizeIndianPhone(phone);
+      if (normalizedPhone === null) {
+        return res.status(400).json({ message: "Please provide a valid Indian phone number (10 digits)" });
+      }
     }
 
     const user = await User.findByIdAndUpdate(

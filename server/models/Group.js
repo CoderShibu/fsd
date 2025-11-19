@@ -1,5 +1,13 @@
 const mongoose = require("mongoose");
 
+// Force delete model and schema from cache to avoid stale schema issues
+if (mongoose.models.Group) {
+  delete mongoose.models.Group;
+}
+if (mongoose.modelSchemas && mongoose.modelSchemas.Group) {
+  delete mongoose.modelSchemas.Group;
+}
+
 const groupSchema = new mongoose.Schema(
   {
     name: {
@@ -13,8 +21,7 @@ const groupSchema = new mongoose.Schema(
     members: [
       {
         user: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: "User",
+          type: String, // Store as string (name or email) instead of ObjectId
         },
         role: {
           type: String,

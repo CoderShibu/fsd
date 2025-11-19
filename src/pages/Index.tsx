@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback } from "react";
+import { useState, useMemo, useEffect, useCallback, useRef } from "react";
 import { Plus, Users, Activity, PieChart, User as UserIcon, X, TrendingUp, CreditCard, CheckCircle, LogIn, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -74,12 +74,13 @@ interface UserDebt {
 }
 
 // Settle Tab Component
-const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp, getGroupCurrency, settlements }: {
+const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp, getGroupCurrency, settlements, currentUser }: {
   groups: any[];
   calculateGroupDebts: (groupId: string | number) => Promise<UserDebt[]>;
   handleSettleUp: (from: string | any, to: string | any, amount: number, groupId: string | number, method: string) => Promise<void>;
   getGroupCurrency: (groupId: string | number | null) => string;
   settlements: any[];
+  currentUser: any;
 }) => {
   const [groupDebtsMap, setGroupDebtsMap] = useState<Record<string, UserDebt[]>>({});
   const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<Record<string, string>>({});
@@ -145,8 +146,20 @@ const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp, getGroupCurren
             const creditorId = typeof creditorData === 'object' ? creditorData.userId : null;
             
             // Use personId if available, otherwise we can't match settlements properly
-            const fromId = String(debt.personId || "");
-            const toId = String(creditorId || "");
+            // Ensure IDs are converted to strings (they might be ObjectId objects)
+            const fromId = debt.personId ? String(debt.personId) : "";
+            const toId = creditorId ? String(creditorId) : "";
+            
+            // Check if person owes to themselves
+            const isSelfDebt = fromId && toId && fromId !== "undefined" && toId !== "undefined" && fromId === toId;
+            const isSelfDebtByName = !fromId || fromId === "undefined" || !toId || toId === "undefined" 
+              ? (debt.person === creditor) 
+              : false;
+            
+            // Skip self-debts (person owes to themselves)
+            if (isSelfDebt || isSelfDebtByName) {
+              return;
+            }
             
             // Skip if we don't have proper IDs
             if (!fromId || fromId === "undefined" || !toId || toId === "undefined") {
@@ -154,12 +167,19 @@ const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp, getGroupCurren
               const debtKey = `${groupId}-${debt.person}-${creditor}`;
               const paymentMethod = selectedPaymentMethod[debtKey] || "cash";
               
+              // Check if it's a self-owe situation
+              const isSelfOwe = debt.person === creditor;
+              const userName = currentUser?.name || debt.person;
+              const displayText = isSelfOwe 
+                ? `${userName} (self)`
+                : `${debt.person} owes ${creditor}`;
+              
               remainingDebts.push(
                 <div key={`${debt.person}-${creditor}-${idx}`} className="p-3 bg-card rounded-lg border border-border/50">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex-1">
                       <p className="font-medium">
-                        {debt.person} owes {creditor}
+                        {displayText}
                       </p>
                       <p className="text-sm font-semibold text-primary mt-1">
                         Remaining: {formatCurrency(fullAmount, getGroupCurrency(groupId))}
@@ -198,12 +218,19 @@ const SettleTab = ({ groups, calculateGroupDebts, handleSettleUp, getGroupCurren
               const debtKey = `${groupId}-${debt.person}-${creditor}`;
               const paymentMethod = selectedPaymentMethod[debtKey] || "cash";
               
+              // Check if it's a self-owe situation
+              const isSelfOwe = debt.person === creditor || fromId === toId;
+              const userName = currentUser?.name || debt.person;
+              const displayText = isSelfOwe 
+                ? `${userName} (self)`
+                : `${debt.person} owes ${creditor}`;
+              
               remainingDebts.push(
                 <div key={`${debt.person}-${creditor}-${idx}`} className="p-3 bg-card rounded-lg border border-border/50">
                   <div className="flex items-center justify-between mb-2">
                     <div className="flex-1">
                       <p className="font-medium">
-                        {debt.person} owes {creditor}
+                        {displayText}
                       </p>
                       <div className="mt-1 space-y-1">
                         <p className="text-sm font-semibold text-primary">
@@ -280,6 +307,25 @@ const Index = () => {
   const [authForm, setAuthForm] = useState({ name: "", email: "", password: "", phone: "" });
   const [profileForm, setProfileForm] = useState({ name: "", email: "", phone: "", currency: "INR" });
   
+  // Track previous modal and login state to detect changes
+  const prevShowAuthModal = useRef(showAuthModal);
+  const prevIsLogin = useRef(isLogin);
+  
+  // Clear auth form when modal opens or when switching between login/register
+  useEffect(() => {
+    // Clear when modal opens (transitions from false to true)
+    const modalJustOpened = showAuthModal && !prevShowAuthModal.current;
+    // Clear when switching between login/register modes
+    const loginModeChanged = showAuthModal && prevIsLogin.current !== isLogin;
+    
+    if (modalJustOpened || loginModeChanged) {
+      setAuthForm({ name: "", email: "", password: "", phone: "" });
+    }
+    
+    prevShowAuthModal.current = showAuthModal;
+    prevIsLogin.current = isLogin;
+  }, [showAuthModal, isLogin]);
+  
   // Form states
   const [groupForm, setGroupForm] = useState({ name: "", description: "", currency: "INR", members: "" });
   const [expenseForm, setExpenseForm] = useState({ 
@@ -306,14 +352,14 @@ const Index = () => {
 
   // Format phone number to Indian format (+91 XXXXXXXXXX)
   const formatIndianPhone = (value: string): string => {
-    if (!value) return "";
+    if (!value || value.trim() === "") return "";
     
-    // Remove all non-digit characters except +
-    let cleaned = value.replace(/[^\d]/g, '');
+    // Remove all non-digit characters
+    let cleaned = value.replace(/\D/g, '');
     
-    // Remove +91 if already present
-    if (cleaned.startsWith('+91')) {
-      cleaned = cleaned.substring(3);
+    // Remove +91 prefix if present (from stored format)
+    if (cleaned.startsWith('91') && cleaned.length > 10) {
+      cleaned = cleaned.substring(2);
     }
     
     // Remove leading 0 if present
@@ -324,21 +370,117 @@ const Index = () => {
     // Limit to 10 digits
     cleaned = cleaned.substring(0, 10);
     
-    // Format as +91 XXXXXXXXXX
+    // Format as +91 XXXXXXXXXX only if we have digits
     if (cleaned.length > 0) {
       return `+91 ${cleaned}`;
     }
     
-    return cleaned;
+    // Return empty string if no digits
+    return "";
   };
 
-  // Handle phone number input change
-  const handlePhoneChange = (value: string, formType: 'auth' | 'profile') => {
-    const formatted = formatIndianPhone(value);
+  // Handle phone number input change - allow free editing without aggressive reformatting
+  const handlePhoneChange = (value: string, formType: 'auth' | 'profile', inputElement?: HTMLInputElement, cursorPos?: number) => {
+    // Allow user to delete/clear the phone number completely
+    if (!value || value.trim() === "" || value === "+91 " || value === "+91") {
+      if (formType === 'auth') {
+        setAuthForm({ ...authForm, phone: "" });
+      } else {
+        setProfileForm({ ...profileForm, phone: "" });
+      }
+      return;
+    }
+    
+    // Get current value to detect deletion
+    const currentValue = formType === 'auth' ? authForm.phone : profileForm.phone;
+    const isDeleting = value.length < currentValue.length;
+    
+    // If the value already starts with "+91 ", allow natural editing
+    if (value.startsWith('+91 ')) {
+      // Extract digits after "+91 "
+      const afterPrefix = value.substring(4);
+      const digitsAfterPrefix = afterPrefix.replace(/\D/g, '');
+      
+      // Limit to 10 digits
+      const limitedDigits = digitsAfterPrefix.substring(0, 10);
+      
+      // Format: keep +91 prefix and add digits
+      let formatted = "";
+      if (limitedDigits.length > 0) {
+        formatted = `+91 ${limitedDigits}`;
+      } else {
+        // Allow just "+91 " during deletion
+        formatted = "+91 ";
+      }
+      
+      // Update state
+      if (formType === 'auth') {
+        setAuthForm({ ...authForm, phone: formatted });
+      } else {
+        setProfileForm({ ...profileForm, phone: formatted });
+      }
+      
+      // Preserve cursor position - important for deletion
+      if (inputElement && cursorPos !== undefined) {
+        setTimeout(() => {
+          // Use the captured cursor position
+          let newCursorPos = cursorPos;
+          
+          // If deleting, try to maintain the position
+          // The "+91 " prefix is 4 characters
+          if (isDeleting) {
+            // When deleting, cursor should stay in the same relative position
+            // But ensure it's not before the prefix
+            if (newCursorPos < 4) {
+              newCursorPos = 4;
+            }
+            // If cursor was at the end and we deleted, move it back
+            if (newCursorPos > formatted.length) {
+              newCursorPos = formatted.length;
+            }
+          } else {
+            // When adding, cursor should be where user was typing
+            newCursorPos = Math.min(cursorPos, formatted.length);
+          }
+          
+          // Ensure cursor is within bounds
+          newCursorPos = Math.max(4, Math.min(newCursorPos, formatted.length));
+          inputElement.setSelectionRange(newCursorPos, newCursorPos);
+        }, 0);
+      }
+      return;
+    }
+    
+    // If value doesn't start with "+91 ", extract digits and format
+    const digits = value.replace(/\D/g, '');
+    
+    // Remove +91 prefix if present in digits
+    let phoneDigits = digits;
+    if (digits.startsWith('91') && digits.length > 10) {
+      phoneDigits = digits.substring(2);
+    }
+    
+    // Limit to 10 digits
+    phoneDigits = phoneDigits.substring(0, 10);
+    
+    // Format as +91 XXXXXXXXXX
+    let formatted = "";
+    if (phoneDigits.length > 0) {
+      formatted = `+91 ${phoneDigits}`;
+    }
+    
+    // Update state
     if (formType === 'auth') {
       setAuthForm({ ...authForm, phone: formatted });
     } else {
       setProfileForm({ ...profileForm, phone: formatted });
+    }
+    
+    // Set cursor to end if we reformatted
+    if (inputElement && formatted) {
+      setTimeout(() => {
+        inputElement.setSelectionRange(formatted.length, formatted.length);
+      }, 0);
     }
   };
 
@@ -367,9 +509,22 @@ const Index = () => {
         setCurrentUser(userResponse.user);
         setIsAuthenticated(true);
         setShowAuthModal(false);
-        // Format phone number if it exists
+        // Format phone number if it exists - handle both +91XXXXXXXXXX and +91 XXXXXXXXXX formats
         const userPhone = userResponse.user.phone || "";
-        const formattedPhone = userPhone ? formatIndianPhone(userPhone) : "";
+        let formattedPhone = "";
+        if (userPhone && userPhone.trim() !== "") {
+          // If phone is stored as +91XXXXXXXXXX, format it for display
+          if (userPhone.startsWith('+91') && userPhone.length === 13 && !userPhone.includes(' ')) {
+            // Format: +91 XXXXXXXXXX
+            formattedPhone = `+91 ${userPhone.substring(3)}`;
+          } else if (userPhone.startsWith('+91 ') && userPhone.length === 14) {
+            // Already formatted
+            formattedPhone = userPhone;
+          } else {
+            // Try to format it
+            formattedPhone = formatIndianPhone(userPhone);
+          }
+        }
         
         setProfileForm({
           name: userResponse.user.name || "",
@@ -469,17 +624,24 @@ const Index = () => {
       const response = await api.calculateDebts(groupId);
       if (response.debts) {
         // Transform backend debt format to frontend format, preserving user IDs
-        return response.debts.map((debt: any) => ({
-          person: debt.from?.name || debt.from?.email || "Unknown",
-          personId: debt.from?._id || debt.from?.id,
-          owes: { 
-            [debt.to?.name || debt.to?.email || "Unknown"]: {
-              amount: debt.amount,
-              userId: debt.to?._id || debt.to?.id
-            }
-          },
-          owed: {},
-        }));
+        // Ensure all IDs are converted to strings for consistent comparison
+        return response.debts.map((debt: any) => {
+          // Convert ObjectId to string if needed
+          const fromId = debt.from?._id || debt.from?.id;
+          const toId = debt.to?._id || debt.to?.id;
+          
+          return {
+            person: debt.from?.name || debt.from?.email || "Unknown",
+            personId: fromId ? String(fromId) : undefined, // Always convert to string
+            owes: { 
+              [debt.to?.name || debt.to?.email || "Unknown"]: {
+                amount: debt.amount,
+                userId: toId ? String(toId) : undefined // Always convert to string
+              }
+            },
+            owed: {},
+          };
+        });
       }
     } catch (error) {
       console.error("Error calculating debts:", error);
@@ -496,60 +658,105 @@ const Index = () => {
 
     try {
       let pendingCount = 0;
-      const userId = String(currentUser._id || currentUser.id);
+      // Ensure userId is always a string for consistent comparison
+      const userId = String(currentUser._id || currentUser.id || "");
+      console.log(`[Pending Payments] Starting calculation for user: ${currentUser.name || currentUser.email} (userId: ${userId})`);
 
-      // Process each group
+      // Helper function to calculate remaining debt (same as SettleTab)
+      const getRemainingDebt = (groupId: string | number, fromId: string, toId: string, fullAmount: number): { remaining: number; totalPaid: number } => {
+        const groupSettlements = settlements.filter(s => {
+          const sGroupId = s.groupId?._id || s.groupId?.id || s.groupId;
+          const status = (s.status || "").toLowerCase();
+          const sFromId = String(s.from?._id || s.from?.id || s.from || "");
+          const sToId = String(s.to?._id || s.to?.id || s.to || "");
+          
+          return String(sGroupId) === String(groupId) && 
+                 status === "completed" &&
+                 sFromId === String(fromId) &&
+                 sToId === String(toId);
+        });
+        
+        const totalPaid = groupSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+        const remaining = Math.max(0, Number(fullAmount) - totalPaid);
+        
+        return { remaining, totalPaid };
+      };
+
+      // Process each group - EXACTLY like SettleTab does
       for (const group of groups) {
         const groupId = group._id || group.id;
         try {
           // Get debts for this group
           const debts = await calculateGroupDebts(groupId);
+          console.log(`[Pending Payments] Group "${group.name}" (${groupId}): Found ${debts.length} debt entries`);
           
-          // Get all settlements for this group
-          const groupSettlements = settlements.filter(s => {
-            const sGroupId = s.groupId?._id || s.groupId?.id || s.groupId;
-            return String(sGroupId) === String(groupId);
-          });
-          
-          // Process each debt
+          // Process each debt - EXACTLY like SettleTab does
           for (const debt of debts) {
-            const fromId = String(debt.personId || "");
+            // Only count debts where current user owes money
+            // Ensure personId is converted to string (it might be an ObjectId object)
+            const fromId = debt.personId ? String(debt.personId) : "";
+            const fromIdNormalized = fromId && fromId !== "undefined" && fromId !== "null" ? fromId.trim() : "";
+            const userIdNormalized = userId && userId !== "undefined" && userId !== "null" ? String(userId).trim() : "";
             
-            // Only count debts where current user owes money and has valid ID
-            if (!fromId || fromId === "undefined" || fromId !== userId) {
+            console.log(`[Pending Payments] Checking debt: ${debt.person} (fromId: "${fromId}", userId: "${userId}")`);
+            console.log(`[Pending Payments] Normalized - fromId: "${fromIdNormalized}", userId: "${userIdNormalized}"`);
+            
+            // Skip if not current user's debt - use strict comparison
+            if (!fromIdNormalized || !userIdNormalized || fromIdNormalized !== userIdNormalized) {
+              console.log(`[Pending Payments] ✗ Skipping - not current user's debt (fromId: "${fromIdNormalized}", userId: "${userIdNormalized}")`);
+              continue; // Skip if not current user's debt
+            }
+            
+            console.log(`[Pending Payments] ✓ Matched! This is current user's debt`);
+            
+            console.log(`[Pending Payments] Processing debt for current user: ${debt.person}, owes to ${Object.keys(debt.owes || {}).length} creditor(s)`);
+            
+            // Check each creditor in this debt - EXACTLY like SettleTab does
+            // Ensure debt.owes exists and is an object
+            if (!debt.owes || typeof debt.owes !== 'object') {
+              console.log(`[Pending Payments] Skipping debt - no owes data for ${debt.person}`);
               continue;
             }
             
-            // Check each creditor in this debt
             for (const [creditor, creditorData] of Object.entries(debt.owes)) {
               const fullAmount = typeof creditorData === 'object' ? creditorData.amount : creditorData;
-              const toId = typeof creditorData === 'object' ? String(creditorData.userId || "") : "";
+              const creditorId = typeof creditorData === 'object' ? creditorData.userId : null;
+              // Ensure toId is converted to string (it might be an ObjectId object)
+              const toId = creditorId ? String(creditorId) : "";
               
-              // Skip if creditor ID is missing
-              if (!toId || toId === "undefined") {
+              console.log(`[Pending Payments] Processing creditor: ${creditor} (toId: "${toId}")`);
+              
+              // Check if person owes to themselves (skip self-debts) - EXACTLY like SettleTab
+              const isSelfDebt = fromIdNormalized && toId && fromIdNormalized !== "undefined" && toId !== "undefined" && fromIdNormalized === toId;
+              const isSelfDebtByName = !fromIdNormalized || fromIdNormalized === "undefined" || !toId || toId === "undefined" 
+                ? (debt.person === creditor) 
+                : false;
+              
+              // Skip self-debts (person owes to themselves) - EXACTLY like SettleTab
+              if (isSelfDebt || isSelfDebtByName) {
+                console.log(`[Pending Payments] ✗ Skipping self-debt: ${debt.person} owes to themselves`);
                 continue;
               }
               
-              // Find completed settlements that match this debt
-              const matchingSettlements = groupSettlements.filter(s => {
-                const status = (s.status || "").toLowerCase();
-                const sFromId = String(s.from?._id || s.from?.id || s.from || "");
-                const sToId = String(s.to?._id || s.to?.id || s.to || "");
-                
-                return status === "completed" && 
-                       sFromId === fromId &&
-                       sToId === toId;
-              });
+              // If we don't have proper IDs, still count it (like SettleTab shows it)
+              if (!fromIdNormalized || fromIdNormalized === "undefined" || !toId || toId === "undefined") {
+                // Count as pending if there's a debt amount > 0
+                if (Number(fullAmount) > 0) {
+                  pendingCount++;
+                  console.log(`[Pending Payments] ✓ Counted debt (no IDs): ${debt.person} owes ${creditor} ${fullAmount} (total count: ${pendingCount})`);
+                }
+                continue;
+              }
               
-              // Calculate total settled amount
-              const totalSettled = matchingSettlements.reduce((sum, s) => sum + (Number(s.amount) || 0), 0);
+              // Calculate remaining debt amount - EXACTLY like SettleTab
+              const { remaining } = getRemainingDebt(groupId, fromIdNormalized, toId, fullAmount);
               
-              // Calculate remaining debt
-              const remaining = Math.max(0, Number(fullAmount) - totalSettled);
-              
-              // Count only if there's remaining debt
+              // Count only if there's remaining debt > 0 - EXACTLY like SettleTab shows it
               if (remaining > 0) {
                 pendingCount++;
+                console.log(`[Pending Payments] ✓ Counted debt: ${debt.person} owes ${creditor} - Remaining: ${remaining}, Full: ${fullAmount} (total count: ${pendingCount})`);
+              } else {
+                console.log(`[Pending Payments] ✗ Skipped debt (fully settled): ${debt.person} owes ${creditor} - Remaining: ${remaining}, Full: ${fullAmount}`);
               }
             }
           }
@@ -558,7 +765,9 @@ const Index = () => {
         }
       }
       
+      // Always set the count, even if it's 0
       setPendingPaymentsCount(pendingCount);
+      console.log(`[Pending Payments] Final count: ${pendingCount} pending payment(s) for user: ${currentUser.name || currentUser.email} (userId: ${userId})`);
     } catch (error) {
       console.error("Error calculating pending payments:", error);
       setPendingPaymentsCount(0);
@@ -666,21 +875,56 @@ const Index = () => {
   };
 
   const getMemberId = (member: any) => {
+    if (!member) return "";
+    
+    // If member.user is an object with _id (populated from backend)
+    if (member.user && typeof member.user === 'object' && member.user._id) {
+      return String(member.user._id);
+    }
+    
+    // If member.user is an ObjectId string
+    if (member.user && typeof member.user === 'string' && /^[0-9a-fA-F]{24}$/.test(member.user)) {
+      return member.user;
+    }
+    
+    // If member has _id directly
+    if (member._id && /^[0-9a-fA-F]{24}$/.test(String(member._id))) {
+      return String(member._id);
+    }
+    
+    // If member.user is a string name/email (not ObjectId), try to extract from value
     const value = extractMemberUser(member);
     if (!value) return "";
-    if (typeof value === "string") return value;
+    if (typeof value === "string" && /^[0-9a-fA-F]{24}$/.test(value)) return value;
     if (typeof value === "object") {
-      return value._id || value.id || (typeof value.toString === "function" ? value.toString() : "");
+      return value._id || value.id || "";
     }
     return "";
   };
 
 const getMemberName = (member: any) => {
+  if (!member) return "Unknown member";
+  
+  // If member.user is an object with _id (populated from backend)
+  if (member.user && typeof member.user === 'object' && member.user._id) {
+    return member.user.name || member.user.email || "Unknown member";
+  }
+  
+  // If member.user is a string name/email (not ObjectId)
+  if (member.user && typeof member.user === 'string' && !/^[0-9a-fA-F]{24}$/.test(member.user)) {
+    return member.user;
+  }
+  
+  // If member has name/email directly
+  if (member.name) return member.name;
+  if (member.email) return member.email;
+  
+  // Fallback to extractMemberUser
   const value = extractMemberUser(member);
   if (!value) return "Unknown member";
-  if (typeof value === "string") return value;
+  if (typeof value === "string" && !/^[0-9a-fA-F]{24}$/.test(value)) return value;
   if (typeof value === "object") {
-    return value.name || value.email || (typeof value.toString === "function" ? value.toString() : "Unknown member");
+    return value.name || value.email || "Unknown member";
   }
   return "Unknown member";
 };
@@ -745,33 +989,48 @@ const buildMemberMap = (groupList: any[] = []) => {
     });
   }, [selectedGroupId, groupMembersMap]);
 
+  // Load group details with populated members when selectedGroupId changes
   useEffect(() => {
     if (!selectedGroupId) return;
-    if (getMembersForGroup(selectedGroupId).length > 0) return;
 
     let isMounted = true;
 
-    const loadGroupMembers = async () => {
+    const loadGroupDetails = async () => {
       try {
         const response = await api.getGroupDetails(selectedGroupId);
         if (!isMounted) return;
-        if (response.group?.members) {
-          const key = normalizeGroupKey(selectedGroupId);
-          if (key) {
-            setGroupMembersMap((prev) => ({
-              ...prev,
-              [key]: normalizeMembers(response.group.members),
-            }));
+        if (response.group) {
+          // Update the group in groups state with populated members
+          setGroups((prevGroups) => {
+            return prevGroups.map((group) => {
+              const groupId = group._id || group.id;
+              const selectedId = typeof selectedGroupId === 'string' ? selectedGroupId : String(selectedGroupId);
+              if (String(groupId) === selectedId) {
+                return response.group; // Replace with populated group
+              }
+              return group;
+            });
+          });
+
+          // Also update groupMembersMap
+          if (response.group.members) {
+            const key = normalizeGroupKey(selectedGroupId);
+            if (key) {
+              setGroupMembersMap((prev) => ({
+                ...prev,
+                [key]: normalizeMembers(response.group.members),
+              }));
+            }
           }
         }
       } catch (error) {
         if (isMounted) {
-          console.error("Error loading group members:", error);
+          console.error("Error loading group details:", error);
         }
       }
     };
 
-    loadGroupMembers();
+    loadGroupDetails();
 
     return () => {
       isMounted = false;
@@ -874,9 +1133,16 @@ const buildMemberMap = (groupList: any[] = []) => {
       return;
     }
 
-    const payerId = expenseForm.paidBy || currentUserId;
+    let payerId = expenseForm.paidBy || currentUserId;
     if (!payerId) {
       toast.error("Error", { description: "Select who paid for this expense" });
+      return;
+    }
+    
+    // Validate that payerId is a valid ObjectId (24 hex characters)
+    const objectIdRegex = /^[0-9a-fA-F]{24}$/;
+    if (!objectIdRegex.test(String(payerId))) {
+      toast.error("Error", { description: "Invalid member selected. Please select a valid group member." });
       return;
     }
 
@@ -891,15 +1157,39 @@ const buildMemberMap = (groupList: any[] = []) => {
 
     // Create splits array with user IDs from group members
     const splits = group.members?.map((member: any) => {
-      // Handle populated member structure
-      const userId = typeof member === 'object' 
-        ? (member.user?._id || member.user?.id || member.user || member._id || member.id)
-        : member;
+      // Handle populated member structure - only use ObjectId
+      let userId: string | null = null;
+      
+      if (typeof member === 'object' && member !== null) {
+        // If member.user is an object with _id (populated from backend)
+        if (member.user && typeof member.user === 'object' && member.user._id) {
+          userId = String(member.user._id);
+        }
+        // If member.user is an ObjectId string (valid MongoDB ObjectId)
+        else if (member.user && typeof member.user === 'string' && /^[0-9a-fA-F]{24}$/.test(member.user)) {
+          userId = member.user;
+        }
+        // If member.user is a string name/email (not ObjectId), skip it
+        else if (member.user && typeof member.user === 'string' && !/^[0-9a-fA-F]{24}$/.test(member.user)) {
+          // This is a name/email string, not an ObjectId - can't use it
+          return null;
+        }
+        // If member has _id directly (user object itself)
+        else if (member._id && /^[0-9a-fA-F]{24}$/.test(String(member._id))) {
+          userId = String(member._id);
+        }
+      }
+      
+      // Only include if we have a valid userId (ObjectId)
+      if (!userId || !/^[0-9a-fA-F]{24}$/.test(userId)) {
+        return null;
+      }
+      
       return {
         userId: userId,
         amount: splitAmount,
       };
-    }) || [{ userId: currentUser?._id || currentUser?.id, amount }];
+    }).filter((split: any) => split && split.userId) || [{ userId: currentUser?._id || currentUser?.id, amount }];
 
     try {
       setLoading(true);
@@ -1085,16 +1375,22 @@ const buildMemberMap = (groupList: any[] = []) => {
 
   const handleSaveProfile = async () => {
     if (!profileForm.name.trim() || !profileForm.email.trim()) {
-      toast.error("Error", { description: "Please fill all fields" });
+      toast.error("Error", { description: "Please fill all required fields" });
       return;
     }
 
     try {
       setLoading(true);
-      const normalizedPhone = normalizeIndianPhone(profileForm.phone);
-      if (normalizedPhone === null) {
-        toast.error("Invalid phone", { description: "Enter a valid 10-digit Indian mobile number." });
-        return;
+      
+      // Allow empty phone number, but if provided, it must be valid
+      let normalizedPhone = "";
+      if (profileForm.phone && profileForm.phone.trim() !== "") {
+        normalizedPhone = normalizeIndianPhone(profileForm.phone);
+        if (normalizedPhone === null) {
+          toast.error("Invalid phone", { description: "Enter a valid 10-digit Indian mobile number or leave it empty." });
+          setLoading(false);
+          return;
+        }
       }
 
       const response = await api.updateProfile(
@@ -1106,6 +1402,28 @@ const buildMemberMap = (groupList: any[] = []) => {
 
       if (response.user) {
         setCurrentUser(response.user);
+        // Update profile form with the returned user data
+        const userPhone = response.user.phone || "";
+        let formattedPhone = "";
+        if (userPhone && userPhone.trim() !== "") {
+          // If phone is stored as +91XXXXXXXXXX, format it for display
+          if (userPhone.startsWith('+91') && userPhone.length === 13 && !userPhone.includes(' ')) {
+            // Format: +91 XXXXXXXXXX
+            formattedPhone = `+91 ${userPhone.substring(3)}`;
+          } else if (userPhone.startsWith('+91 ') && userPhone.length === 14) {
+            // Already formatted
+            formattedPhone = userPhone;
+          } else {
+            // Try to format it
+            formattedPhone = formatIndianPhone(userPhone);
+          }
+        }
+        setProfileForm({
+          name: response.user.name || "",
+          email: response.user.email || "",
+          phone: formattedPhone,
+          currency: response.user.currency || "INR",
+        });
         toast.success("Profile Updated!", {
           description: "Your profile has been updated successfully.",
         });
@@ -1435,6 +1753,7 @@ const buildMemberMap = (groupList: any[] = []) => {
             handleSettleUp={handleSettleUp}
             getGroupCurrency={getGroupCurrency}
             settlements={settlements}
+            currentUser={currentUser}
           />
         )}
 
@@ -1564,7 +1883,10 @@ const buildMemberMap = (groupList: any[] = []) => {
                     type="tel"
                     placeholder="+91 9876543210"
                     value={authForm.phone}
-                    onChange={(e) => handlePhoneChange(e.target.value, 'auth')}
+                    onChange={(e) => {
+                      const cursorPos = e.target.selectionStart || 0;
+                      handlePhoneChange(e.target.value, 'auth', e.target, cursorPos);
+                    }}
                     maxLength={14}
                   />
                   <p className="text-xs text-muted-foreground mt-1">Format: +91 XXXXXXXXXX (10 digits)</p>
@@ -1693,22 +2015,72 @@ const buildMemberMap = (groupList: any[] = []) => {
                   value={expenseForm.paidBy}
                   onChange={(e) => setExpenseForm({ ...expenseForm, paidBy: e.target.value })}
                   className="w-full h-10 px-3 rounded-md border border-input bg-background text-foreground"
+                  disabled={!selectedGroupId}
                 >
                   <option value="">Select a member</option>
-                  {selectedGroupId && getGroupDetails(selectedGroupId)?.members?.map((member: any, index: number) => {
-                    // Handle populated member structure from backend
-                    const userId = typeof member === 'object' 
-                      ? (member.user?._id || member.user?.id || member.user || member._id || member.id)
-                      : member;
-                    const memberName = typeof member === 'object' 
-                      ? (member.user?.name || member.name || "Unknown")
-                      : (member || "Unknown");
-                    return (
-                      <option key={userId || index} value={userId}>
-                        {memberName}
-                      </option>
-                    );
-                  })}
+                  {(() => {
+                    // Try to get members from group details first
+                    const group = selectedGroupId ? getGroupDetails(selectedGroupId) : null;
+                    const members = group?.members || [];
+                    
+                    // If no members in group, try groupMembersMap as fallback
+                    const fallbackMembers = selectedGroupId ? getMembersForGroup(selectedGroupId) : [];
+                    
+                    // Use group members if available, otherwise use fallback
+                    const membersToRender = members.length > 0 ? members : fallbackMembers;
+                    
+                    if (membersToRender.length === 0) {
+                      return <option value="" disabled>Loading members...</option>;
+                    }
+                    
+                    return membersToRender.map((member: any, index: number) => {
+                      // Handle populated member structure from backend
+                      let userId: string | null = null;
+                      let memberName = "Unknown";
+                      
+                      // If member is from groupMembersMap (normalized format)
+                      if (member.id && member.name) {
+                        userId = member.id;
+                        memberName = member.name;
+                      }
+                      // If member is from group details (raw format)
+                      else if (typeof member === 'object' && member !== null) {
+                        // If member.user is an object with _id (populated from backend)
+                        if (member.user && typeof member.user === 'object' && member.user._id) {
+                          userId = String(member.user._id);
+                          memberName = member.user.name || member.user.email || "Unknown";
+                        }
+                        // If member.user is an ObjectId string (valid MongoDB ObjectId)
+                        else if (member.user && typeof member.user === 'string' && /^[0-9a-fA-F]{24}$/.test(member.user)) {
+                          userId = member.user;
+                          // Try to get name from member object or use the string as fallback
+                          memberName = member.name || member.user || "Unknown";
+                        }
+                        // If member.user is a string name/email (not ObjectId), try to look it up
+                        else if (member.user && typeof member.user === 'string' && !/^[0-9a-fA-F]{24}$/.test(member.user)) {
+                          // This is a name/email string - use it as display name but we need ObjectId
+                          // Skip for now as we need ObjectId
+                          return null;
+                        }
+                        // If member has _id directly (user object itself)
+                        else if (member._id && /^[0-9a-fA-F]{24}$/.test(String(member._id))) {
+                          userId = String(member._id);
+                          memberName = member.name || member.email || "Unknown";
+                        }
+                      }
+                      
+                      // Only render if we have a valid userId (ObjectId)
+                      if (!userId || !/^[0-9a-fA-F]{24}$/.test(userId)) {
+                        return null;
+                      }
+                      
+                      return (
+                        <option key={userId || index} value={userId}>
+                          {memberName}
+                        </option>
+                      );
+                    });
+                  })()}
                 </select>
               </div>
               <div>
@@ -1770,15 +2142,18 @@ const buildMemberMap = (groupList: any[] = []) => {
                 />
               </div>
               <div>
-                <label className="text-sm font-medium mb-2 block">Phone</label>
+                <label className="text-sm font-medium mb-2 block">Phone (optional)</label>
                 <Input
                   type="tel"
                   placeholder="+91 9876543210"
                   value={profileForm.phone}
-                  onChange={(e) => handlePhoneChange(e.target.value, 'profile')}
-                  maxLength={14}
+                  onChange={(e) => {
+                    const inputValue = e.target.value;
+                    const cursorPos = e.target.selectionStart || 0;
+                    handlePhoneChange(inputValue, 'profile', e.target, cursorPos);
+                  }}
                 />
-                <p className="text-xs text-muted-foreground mt-1">Format: +91 XXXXXXXXXX (10 digits)</p>
+                <p className="text-xs text-muted-foreground mt-1">Format: +91 XXXXXXXXXX (10 digits) or leave empty. You can edit or delete any digit.</p>
               </div>
               <div>
                 <label className="text-sm font-medium mb-2 block">Currency</label>
@@ -1801,7 +2176,7 @@ const buildMemberMap = (groupList: any[] = []) => {
               <div className="pt-4 border-t border-border">
                 <Button 
                   variant="destructive" 
-                  className="w-full" 
+                  className="w-full mb-4" 
                   onClick={handleLogout}
                 >
                   <LogOut className="w-4 h-4 mr-2" />
@@ -1812,9 +2187,6 @@ const buildMemberMap = (groupList: any[] = []) => {
               <div className="flex gap-3 pt-2">
                 <Button variant="outline" className="flex-1" onClick={() => setShowProfileModal(false)}>
                   Cancel
-                </Button>
-                <Button variant="ghost" className="flex-1 text-destructive" onClick={handleLogout}>
-                  Logout
                 </Button>
                 <Button className="flex-1" onClick={handleSaveProfile}>
                   Save
@@ -1911,12 +2283,35 @@ const buildMemberMap = (groupList: any[] = []) => {
                     >
                       <option value="">Select who paid</option>
                       {splitBillForm.groupId && getGroupDetails(splitBillForm.groupId)?.members?.map((member: any, index: number) => {
-                        const userId = typeof member === 'object' 
-                          ? (member.user?._id || member.user?.id || member.user || member._id || member.id)
-                          : member;
-                        const memberName = typeof member === 'object' 
-                          ? (member.user?.name || member.name || "Unknown")
-                          : (member || "Unknown");
+                        // Handle populated member structure from backend
+                        // Only use ObjectId, not string names/emails
+                        let userId: string | null = null;
+                        let memberName = "Unknown";
+                        
+                        if (typeof member === 'object' && member !== null) {
+                          // If member.user is an object with _id, use that
+                          if (member.user && typeof member.user === 'object' && member.user._id) {
+                            userId = member.user._id;
+                            memberName = member.user.name || member.user.email || "Unknown";
+                          }
+                          // If member.user is an ObjectId string
+                          else if (member.user && typeof member.user === 'string' && /^[0-9a-fA-F]{24}$/.test(member.user)) {
+                            userId = member.user;
+                            // Try to get name from the populated user object if available
+                            memberName = member.user?.name || member.user?.email || member.name || "Unknown";
+                          }
+                          // If member has _id directly
+                          else if (member._id) {
+                            userId = member._id;
+                            memberName = member.name || member.user?.name || member.user?.email || "Unknown";
+                          }
+                        }
+                        
+                        // Only render if we have a valid userId (ObjectId)
+                        if (!userId) {
+                          return null;
+                        }
+                        
                         return (
                           <option key={userId || index} value={userId}>
                             {memberName}

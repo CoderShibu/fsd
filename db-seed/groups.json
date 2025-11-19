@@ -1,10 +1,26 @@
-[
-  {
-    "name": "Weekend Trip",
-    "members": [
-      { "email": "alice@example.com", "name": "Alice" },
-      { "email": "bob@example.com", "name": "Bob" }
-    ],
-    "createdAt": { "$date": "2025-11-17T00:00:00.000Z" }
-  }
-]
+{
+  "type": "Compass Connections",
+  "version": {
+    "$numberInt": "1"
+  },
+  "connections": [
+    {
+      "id": "3d4968bf-3e0e-4027-9275-1b3b0181f382",
+      "lastUsed": {
+        "$date": {
+          "$numberLong": "1763548630884"
+        }
+      },
+      "favorite": {
+        "name": ""
+      },
+      "savedConnectionType": "recent",
+      "connectionOptions": {
+        "connectionString": "mongodb://localhost:27017/",
+        "oidc": {
+          "serializedState": "eyJvaWRjUGx1Z2luU3RhdGVWZXJzaW9uIjoxLCJzdGF0ZSI6W119"
+        }
+      }
+    }
+  ]
+}
