@@ -690,28 +690,16 @@ const Index = () => {
           const debts = await calculateGroupDebts(groupId);
           console.log(`[Pending Payments] Group "${group.name}" (${groupId}): Found ${debts.length} debt entries`);
           
-          // Process each debt - EXACTLY like SettleTab does
+          // Process each debt - count debts where others owe money to current user
           for (const debt of debts) {
-            // Only count debts where current user owes money
-            // Ensure personId is converted to string (it might be an ObjectId object)
+            // Get the person who owes (debtor)
             const fromId = debt.personId ? String(debt.personId) : "";
             const fromIdNormalized = fromId && fromId !== "undefined" && fromId !== "null" ? fromId.trim() : "";
             const userIdNormalized = userId && userId !== "undefined" && userId !== "null" ? String(userId).trim() : "";
             
             console.log(`[Pending Payments] Checking debt: ${debt.person} (fromId: "${fromId}", userId: "${userId}")`);
-            console.log(`[Pending Payments] Normalized - fromId: "${fromIdNormalized}", userId: "${userIdNormalized}"`);
             
-            // Skip if not current user's debt - use strict comparison
-            if (!fromIdNormalized || !userIdNormalized || fromIdNormalized !== userIdNormalized) {
-              console.log(`[Pending Payments] ✗ Skipping - not current user's debt (fromId: "${fromIdNormalized}", userId: "${userIdNormalized}")`);
-              continue; // Skip if not current user's debt
-            }
-            
-            console.log(`[Pending Payments] ✓ Matched! This is current user's debt`);
-            
-            console.log(`[Pending Payments] Processing debt for current user: ${debt.person}, owes to ${Object.keys(debt.owes || {}).length} creditor(s)`);
-            
-            // Check each creditor in this debt - EXACTLY like SettleTab does
+            // Check each creditor in this debt - we want to find debts where current user is the creditor
             // Ensure debt.owes exists and is an object
             if (!debt.owes || typeof debt.owes !== 'object') {
               console.log(`[Pending Payments] Skipping debt - no owes data for ${debt.person}`);
@@ -721,25 +709,34 @@ const Index = () => {
             for (const [creditor, creditorData] of Object.entries(debt.owes)) {
               const fullAmount = typeof creditorData === 'object' ? creditorData.amount : creditorData;
               const creditorId = typeof creditorData === 'object' ? creditorData.userId : null;
-              // Ensure toId is converted to string (it might be an ObjectId object)
+              // Ensure toId (creditor) is converted to string (it might be an ObjectId object)
               const toId = creditorId ? String(creditorId) : "";
+              const toIdNormalized = toId && toId !== "undefined" && toId !== "null" ? toId.trim() : "";
               
               console.log(`[Pending Payments] Processing creditor: ${creditor} (toId: "${toId}")`);
               
-              // Check if person owes to themselves (skip self-debts) - EXACTLY like SettleTab
-              const isSelfDebt = fromIdNormalized && toId && fromIdNormalized !== "undefined" && toId !== "undefined" && fromIdNormalized === toId;
-              const isSelfDebtByName = !fromIdNormalized || fromIdNormalized === "undefined" || !toId || toId === "undefined" 
+              // Only count debts where current user is the creditor (toId === userId)
+              if (!toIdNormalized || !userIdNormalized || toIdNormalized !== userIdNormalized) {
+                console.log(`[Pending Payments] ✗ Skipping - current user is not the creditor (toId: "${toIdNormalized}", userId: "${userIdNormalized}")`);
+                continue; // Skip if current user is not the creditor
+              }
+              
+              console.log(`[Pending Payments] ✓ Matched! Current user is the creditor - ${debt.person} owes ${creditor}`);
+              
+              // Check if person owes to themselves (skip self-debts)
+              const isSelfDebt = fromIdNormalized && toIdNormalized && fromIdNormalized !== "undefined" && toIdNormalized !== "undefined" && fromIdNormalized === toIdNormalized;
+              const isSelfDebtByName = !fromIdNormalized || fromIdNormalized === "undefined" || !toIdNormalized || toIdNormalized === "undefined" 
                 ? (debt.person === creditor) 
                 : false;
               
-              // Skip self-debts (person owes to themselves) - EXACTLY like SettleTab
+              // Skip self-debts (person owes to themselves)
               if (isSelfDebt || isSelfDebtByName) {
                 console.log(`[Pending Payments] ✗ Skipping self-debt: ${debt.person} owes to themselves`);
                 continue;
               }
               
-              // If we don't have proper IDs, still count it (like SettleTab shows it)
-              if (!fromIdNormalized || fromIdNormalized === "undefined" || !toId || toId === "undefined") {
+              // If we don't have proper IDs, still count it if there's a debt amount > 0
+              if (!fromIdNormalized || fromIdNormalized === "undefined" || !toIdNormalized || toIdNormalized === "undefined") {
                 // Count as pending if there's a debt amount > 0
                 if (Number(fullAmount) > 0) {
                   pendingCount++;
@@ -748,10 +745,10 @@ const Index = () => {
                 continue;
               }
               
-              // Calculate remaining debt amount - EXACTLY like SettleTab
-              const { remaining } = getRemainingDebt(groupId, fromIdNormalized, toId, fullAmount);
+              // Calculate remaining debt amount
+              const { remaining } = getRemainingDebt(groupId, fromIdNormalized, toIdNormalized, fullAmount);
               
-              // Count only if there's remaining debt > 0 - EXACTLY like SettleTab shows it
+              // Count only if there's remaining debt > 0
               if (remaining > 0) {
                 pendingCount++;
                 console.log(`[Pending Payments] ✓ Counted debt: ${debt.person} owes ${creditor} - Remaining: ${remaining}, Full: ${fullAmount} (total count: ${pendingCount})`);
