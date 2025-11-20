@@ -2,7 +2,7 @@
 
 ## Project info
 
-This repository contains a Vite + React + TypeScript starter application.
+This Repo contains the project of "Smart Expense Tracker" made with MERN Stack
 
 ## How can I edit this code?
 
@@ -48,13 +48,9 @@ This project is built with:
 - Vite
 - TypeScript
 - React
-- shadcn-ui
+- MongoDB
 - Tailwind CSS
 
-## How can I deploy this project?
+## How can I deploy the frontend part of this project?
 
 You can deploy this project to any static host that supports Vite builds (Netlify, Vercel, etc.).
-
-## Custom domain
-
-To connect a custom domain, follow the hosting provider's instructions for adding a custom domain to your deployment.
